@@ -23,6 +23,10 @@ The range is 1.5 to 3 times the raw units. The pilot had no review rounds, no re
 
 The personal build can go directly on top of this pilot, without Tier 1. If Tier 1 comes first, saved lines overlap and save about 1 unit.
 
+## Round 2 check
+
+One round of phone feedback cost about 65% of the original pilot ($3.00 on top of $4.60). That fits the 1.5 to 3 times range above, so the totals stay as they are. Expect more than one such round per tier.
+
 ## What does not scale from the pilot
 
 | Item | Why it breaks the trend | Cost |
@@ -31,6 +35,9 @@ The personal build can go directly on top of this pilot, without Tier 1. If Tier
 | Weather, commercial use | Open-Meteo's free tier is non-commercial. Ads, subscriptions or a paid app need a plan | Conflicting sources: $29 a month (2023 post) or from €99 a month (2026 post). Check open-meteo.com/en/pricing |
 | Weather, volume | Each load may count as up to 25 calls against roughly 10,000 a day. That limit is per internet address, so phones are fine, but one alert server is not unless it shares results | $0 with caching |
 | Hosting | GitHub Pages has a soft limit of 100 GB a month and does not allow running a commercial service. Cloudflare serves static files free and unmetered | $0 |
+| Base map beyond Turnagain | Creeks, trails and names for this area are about 0.6 MB of plain files. A state or country needs a tiled map file, which can be built free from OpenStreetMap and stored on Cloudflare R2 | $0 to a few dollars a month at small scale. A hosted map service would charge by use |
+| Tree cover beyond Turnagain | 1.6 MB here, prepared from 1 GB of source data. Grows with area and has to be cut into tiles | Processing time, then storage as above |
+| Trail gaps | Popular ski lines are often not in OpenStreetMap. Someone has to add them | Your time, or users' |
 | Elevation tiles | Free public bucket with no uptime promise. Offline maps at scale should use our own copy | $0 now, a few dollars a month later |
 | App stores | Only if you want a store listing. The web app needs none | Google $25 once, Apple $99 a year, plus a cut of sales (Apple 15% under its small business program) |
 | Avalanche detail | The public feed has one rating per day. Elevation bands, problems and observations need the centers' agreement, and their terms ask that nothing change the forecast's meaning | A conversation, not code |

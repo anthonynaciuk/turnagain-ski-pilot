@@ -4,29 +4,48 @@ A phone-first map for ski touring at Turnagain Pass, Alaska. It is a pilot (abou
 
 ![Screenshots](docs/screenshot.png)
 
-**Planning aid only.** The track finder reads slope angle and nothing else. It does not know about snowpack, runouts, cornices, creeks, tree cover or slopes above you. It will happily route up a flat valley floor under big avalanche paths. Read the full forecast and make your own call.
+**Planning aid only.** The track finder reads slope angle, trees, trails, roads and creeks. It does not know about snowpack, runouts, cornices, open water or slopes above you. It will happily route up a flat valley floor under big avalanche paths. Read the full forecast and make your own call.
 
 ## What it does
 
 | Feature | How |
 |---|---|
 | Dark shaded relief | MapLibre GL JS 6.23.1, bundled in `vendor/` |
+| Contours in feet | Drawn in the browser by maplibre-contour. Thin/bold lines: 100/500 ft at mid zoom, down to 20/100 ft zoomed in |
+| Creeks, lakes, glaciers, roads, trails, parking, restrooms, camps, names | OpenStreetMap data (via Overture Maps) and USGS names, stored in `data/` |
+| Forest tint | Meta/WRI 1 m canopy height, reduced to the share of each 9 m cell under trees 3 m or taller |
 | Slope angle, 27° to 50°+ | Computed in the browser from AWS Terrain Tiles at about 9 m per pixel. Zoomed out, each pixel shows the steepest ground it covers |
 | Avalanche danger | avalanche.org feed for the zone containing Turnagain Pass. Expired, undated or missing ratings are marked not current |
 | Clouds, 6 days | Open-Meteo, hourly, 25 points, answer kept for one hour |
-| Up-track | Tap start, tap end. Cost rises steeply above 25°. Ground of 45° or more is blocked, except within about 40 m of your two points |
+| Up-track | Tap start, tap end. Roads and trails cost about half of open ground, thick trees up to four times as much. Climbing, losing height, sidehilling and creek beds all cost extra. Cost rises steeply above 25°. Ground of 45° or more is blocked, except on mapped trails and within about 40 m of your two points |
 
 If a feed cannot be reached, the app shows invented data labelled **SAMPLE**.
 
+## Route checks (`tests/routes.mjs`, real terrain)
+
+| Route | Result |
+|---|---|
+| Tincan lot to top of Tincan | 2.7 mi, 2.0 on the ski trail |
+| Highway at the pass to Sunburst | 5.6 mi, 2.9 on road or trail, then straight up the drainage. Loses 135 ft |
+| Eddie's lot to Eddie's ridge | 3.4 mi, 1.7 on the trail through the trees |
+| Sunburst lot to Pastoral | 4.7 mi, up the drainage and over the shoulder |
+| Sunburst lot to point 4,226 (Magnum side) | 3.9 mi |
+
+End points were picked from the elevation data, because the open data has no points for Sunburst, Magnum or Eddies. No one has checked these lines on snow.
+
 ## Test status (22 December 2026)
 
-- 16 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
+- 20 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
 - avalanche.org: **tested live** in the browser.
 - Open-Meteo: a real answer was fetched, then replayed through the app in a browser. A **direct live fetch from the browser is not yet confirmed**: the shared cloud address used for building had hit the free daily limit. If clouds say SAMPLE on your phone, that fetch is failing.
-- **Not tested on a real Android phone.** Checked only in desktop Chromium emulating one.
+- The first version was tried on a real Android phone. **This version has only been checked in desktop Chromium emulating one.**
 - Peak heights in the elevation data are within 16 m of published heights at the three peaks checked.
 
 ## Known limits
+
+- **Trails are only as good as OpenStreetMap.** Mapped here: Tincan, Center Ridge, Blue Diamond, Johnson Pass and the Turnagain Pass Trail (which serves Eddie's). No ski trail is mapped up Sunburst, Magnum, Cornbiscuit, Pastoral or Seattle Ridge, so the router finds its own way there. Some creeks are drawn coarsely.
+- Tree cover comes from satellite estimates. It can miss alders and brush under snow.
+- The elevation data has a few small ring-shaped flaws near Eddie's that show as false steep spots.
 
 - The feed gives one danger rating for the day, not ratings by elevation band.
 - Clouds come from a coarse weather model. Expect valley-scale trends, not individual ridges.
@@ -56,4 +75,4 @@ On Android, open the address in Chrome, then menu, **Add to Home screen**.
 
 ## Data credits
 
-Elevation: AWS Terrain Tiles (USGS 3DEP and others). Roads, trails and most peaks: © OpenStreetMap contributors (ODbL) through Overture Maps. Tincan Peak height: USGS GNIS. Danger: avalanche.org and the Chugach National Forest Avalanche Center. Weather: Open-Meteo (CC BY 4.0, free tier is non-commercial). MapLibre GL JS: BSD-3-Clause.
+Elevation: AWS Terrain Tiles (USGS 3DEP and others). Roads, trails and most peaks: © OpenStreetMap contributors (ODbL) through Overture Maps. Tincan Peak height: USGS GNIS. Danger: avalanche.org and the Chugach National Forest Avalanche Center. Trees: Meta and World Resources Institute canopy height (CC BY 4.0). Contours: maplibre-contour (BSD-3-Clause). Weather: Open-Meteo (CC BY 4.0, free tier is non-commercial). MapLibre GL JS: BSD-3-Clause.

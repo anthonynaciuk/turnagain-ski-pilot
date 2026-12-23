@@ -21,6 +21,21 @@ Measured from the Claude Code session log with `tools/session_cost.py`. Model: C
 
 \* These were written in two large steps. The step totals are measured (14,377 and 15,288 tokens). The split between pieces is by file size, so treat it as approximate.
 
+## Round 2: detailed base map and smarter routing (22 December 2026)
+
+| Piece | Output tokens | List price |
+|---|---:|---:|
+| Finding and preparing data (creeks, lots, names, trees) | 11,400 | $0.84 |
+| Map style, contours, router, route checks | 16,800 | $0.64 |
+| Visual tuning | 3,700 | $0.87 |
+| Testing and docs measured so far | 2,700 | $0.25 |
+| Docs, commit, push (estimate) | 5,000 | $0.40 |
+| **Round 2** | **about 40,000** | **about $3.00** |
+
+Agent time: about 8 minutes. Outside services: $0.
+
+**Both rounds: about 101,000 output tokens, 21 minutes, $7.60.**
+
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.
 - About $1.20 of "live feed testing" came from one 73-minute wait for an approval. The saved context expired and had to be stored again. The wait is left out of agent time.

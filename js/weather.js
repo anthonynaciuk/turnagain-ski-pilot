@@ -96,7 +96,7 @@ export function drawClouds(canvas, values) {
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
     const c = interpolate(values, x / (w - 1), y / (h - 1)) / 100;
     img.data[i] = 214; img.data[i + 1] = 222; img.data[i + 2] = 230;
-    img.data[i + 3] = 255 * 0.45 * c;
+    img.data[i + 3] = 255 * 0.28 * c;
   }
   ctx.putImageData(img, 0, 0);
 }

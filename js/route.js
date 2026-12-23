@@ -1,4 +1,6 @@
-// Up-track finder: A* over the elevation grid. Pure functions, no DOM; runs in a worker.
+// Up-track finder: A* over the terrain. Pure functions, no DOM; runs in a worker.
+// Cost per metre = slope angle x trees x track steepness x sidehill, cheaper on trails and
+// roads, plus a charge for every metre climbed so that gaining and losing height never pays.
 import { slopeFromHeights } from './terrain.js';
 
 export const MAX_SLOPE = 45; // never routed across, except right at the chosen end points
@@ -14,6 +16,40 @@ export function slopeCost(deg) {
   return Infinity;
 }
 
+export const TRAIL = 1, ROAD = 2;
+const WAY = [1, 0.5, 0.45];  // open ground, trail, road
+const TREES = 3;             // extra cost of a cell fully covered by trees 3 m or taller
+const CREEK = 1.5;           // travelling in or across a creek bed
+const SIDEHILL = 2;          // per unit of sideways tilt beyond about 9 degrees
+const CLIMB = 10, DROP = 3;  // metres of easy travel that one metre up or down is worth
+
+/** Marks the cells under polylines given in grid pixels: [{code, pts:[[x,y],...]}]. */
+export function burnLines(lines, w, h, out = new Uint8Array(w * h)) {
+  for (const { code, pts } of lines) {
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1], [bx, by] = pts[i], n = Math.max(1, Math.ceil(2 * Math.hypot(bx - ax, by - ay)));
+      for (let k = 0; k <= n; k++) {
+        const x = Math.floor(ax + ((bx - ax) * k) / n), y = Math.floor(ay + ((by - ay) * k) / n);
+        if (x >= 0 && y >= 0 && x < w && y < h) out[y * w + x] = Math.max(out[y * w + x], code);
+      }
+    }
+  }
+  return out;
+}
+
+/** 3x3 mean, twice. Takes the pixel noise out before heights are used to count climbing. */
+export function soften(e, w, h) {
+  let a = e;
+  for (let pass = 0; pass < 2; pass++) {
+    const b = new Float32Array(a);
+    for (let y = 1; y < h - 1; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) {
+      b[i] = (a[i - w - 1] + a[i - w] + a[i - w + 1] + a[i - 1] + a[i] + a[i + 1] + a[i + w - 1] + a[i + w] + a[i + w + 1]) / 9;
+    }
+    a = b;
+  }
+  return a;
+}
+
 /** Penalty for skinning steeper than about 12 degrees along the track itself. */
 export function gradeCost(g) {
   const over = Math.abs(g) - 0.21;
@@ -21,20 +57,27 @@ export function gradeCost(g) {
 }
 
 /** Bordered z13 heights -> routing grid. step=2 averages height but keeps the MAX slope. */
-export function buildGrid(h, w, hgt, cell, step) {
+export function buildGrid(h, w, hgt, cell, step, { trees, ways, creeks } = {}) {
   const s = slopeFromHeights(h, w, hgt, () => cell);
   const gw = Math.floor(w / step), gh = Math.floor(hgt / step);
   const elev = new Float32Array(gw * gh), slope = new Float32Array(gw * gh);
+  const tree = new Float32Array(gw * gh), way = new Uint8Array(gw * gh), creek = new Uint8Array(gw * gh);
   for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) {
-    let e = 0, m = 0;
+    let e = 0, m = 0, t = 0;
+    const o = r * gw + c;
     for (let a = 0; a < step; a++) for (let b = 0; b < step; b++) {
       e += h[(r * step + a + 1) * (w + 2) + c * step + b + 1];
-      m = Math.max(m, s[(r * step + a) * w + c * step + b]);
+      const i = (r * step + a) * w + c * step + b;
+      m = Math.max(m, s[i]);
+      if (trees) t += trees[i] / 255;
+      if (ways) way[o] = Math.max(way[o], ways[i]);
+      if (creeks) creek[o] = Math.max(creek[o], creeks[i]);
     }
-    elev[r * gw + c] = e / (step * step);
-    slope[r * gw + c] = m;
+    elev[o] = e / (step * step);
+    slope[o] = m;
+    tree[o] = t / (step * step);
   }
-  return { elev, slope, w: gw, h: gh, cell: cell * step };
+  return { elev: soften(elev, gw, gh), slope, tree, way, creek, w: gw, h: gh, cell: cell * step };
 }
 
 class Heap {
@@ -80,7 +123,7 @@ for (const a of [-1, 1]) for (const b of [-1, 1]) {
 
 /** Returns an array of [col,row] or null when nothing under MAX_SLOPE connects the points. */
 export function findPath(grid, start, end) {
-  const { elev, slope, w, h, cell } = grid;
+  const { elev, slope, tree, way, creek, w, h, cell } = grid;
   const N = w * h, S = start[1] * w + start[0], E = end[1] * w + end[0];
   const near = Math.ceil(40 / cell);
   const base = new Float32Array(N);
@@ -91,12 +134,19 @@ export function findPath(grid, start, end) {
       const byEnd = [start, end].some((p) => Math.abs(p[0] - x) <= near && Math.abs(p[1] - y) <= near);
       if (byEnd) c = 200;
     }
-    if (elev[i] < 1) c = Infinity; // tidewater
+    if (way[i]) c = Math.min(c, 3) * WAY[way[i]]; // a trail or road is a proven way across steep ground
+    else c *= (1 + TREES * tree[i]) * (creek[i] ? CREEK : 1);
+    if (elev[i] < 1 && !way[i]) c = Infinity; // tidewater
     base[i] = c;
   }
   if (base[S] === Infinity || base[E] === Infinity) return null;
   const g = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), done = new Uint8Array(N);
-  const goal = (c, r) => Math.hypot(c - end[0], r - end[1]) * cell; // cost is always >= 1 per metre
+  const E0 = elev[E], least = Math.min(...WAY);
+  const height = (d) => (d > 0 ? CLIMB * d : -DROP * d);
+  // Never more than the true remaining cost, so the answer is still the cheapest one.
+  const goal = (c, r) => Math.hypot(c - end[0], r - end[1]) * cell * least + height(E0 - elev[r * w + c]);
+  const tan = new Float32Array(N);
+  for (let i = 0; i < N; i++) tan[i] = Math.tan((Math.min(slope[i], 60) * Math.PI) / 180);
   const heap = new Heap();
   g[S] = 0;
   heap.push(goal(...start), S);
@@ -115,7 +165,13 @@ export function findPath(grid, start, end) {
       for (const [a, b] of m.via) f = Math.max(f, base[(r + b) * w + c + a]);
       if (f === Infinity) continue;
       const d = Math.hypot(m.dc, m.dr) * cell;
-      const cost = g[i] + d * f * gradeCost((elev[j] - elev[i]) / d);
+      const dz = elev[j] - elev[i], grade = dz / d;
+      if (!way[i] || !way[j]) {
+        // How much the ground tilts across the direction of travel: long sidehills cost more.
+        const t = (tan[i] + tan[j]) / 2, across = Math.sqrt(Math.max(0, t * t - grade * grade));
+        f *= gradeCost(grade) * (1 + SIDEHILL * Math.max(0, across - 0.15));
+      }
+      const cost = g[i] + d * f + height(dz);
       if (cost < g[j]) {
         g[j] = cost; from[j] = i;
         heap.push(cost + goal(nc, nr), j);
@@ -131,12 +187,13 @@ export function findPath(grid, start, end) {
 /** Light smoothing. A point moves only if it does not land on steeper ground. */
 export function smooth(path, grid) {
   const at = ([c, r]) => grid.slope[Math.round(r) * grid.w + Math.round(c)];
+  const wood = ([c, r]) => grid.tree[Math.round(r) * grid.w + Math.round(c)];
   let p = path;
   for (let pass = 0; pass < 2; pass++) {
     p = p.map((q, i) => {
-      if (!i || i === p.length - 1) return q;
+      if (!i || i === p.length - 1 || grid.way[Math.round(q[1]) * grid.w + Math.round(q[0])]) return q;
       const n = [0, 1].map((k) => (p[i - 1][k] + 2 * q[k] + p[i + 1][k]) / 4);
-      return at(n) <= Math.max(at(q), 25) ? n : q;
+      return at(n) <= Math.max(at(q), 25) && wood(n) <= wood(q) + 0.1 ? n : q;
     });
   }
   return p;
@@ -144,19 +201,19 @@ export function smooth(path, grid) {
 
 /** Statistics measured on the line that is drawn, sampled about every half cell. */
 export function routeStats(path, grid) {
-  const { elev, slope, w, h, cell } = grid;
+  const { elev, slope, tree, way, w, h, cell } = grid;
   const height = (c, r) => {
     const x = Math.min(Math.floor(c), w - 2), y = Math.min(Math.floor(r), h - 2), a = c - x, b = r - y, i = y * w + x;
     return (elev[i] * (1 - a) + elev[i + 1] * a) * (1 - b) + (elev[i + w] * (1 - a) + elev[i + w + 1] * a) * b;
   };
-  const s = { distance: 0, gain: 0, loss: 0, maxSlope: 0, over30: 0, over35: 0 };
+  const s = { distance: 0, gain: 0, loss: 0, maxSlope: 0, maxOffWay: 0, over30: 0, over35: 0, onWay: 0, inTrees: 0 };
   let last = height(...path[0]), ref = last;
   for (let i = 1; i < path.length; i++) {
     const [a, b] = [path[i - 1], path[i]];
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]) * cell, n = Math.max(1, Math.ceil((2 * len) / cell));
     for (let k = 1; k <= n; k++) {
       const c = a[0] + ((b[0] - a[0]) * k) / n, r = a[1] + ((b[1] - a[1]) * k) / n;
-      const e = height(c, r), d = len / n, sl = slope[Math.round(r) * w + Math.round(c)];
+      const e = height(c, r), d = len / n, at = Math.round(r) * w + Math.round(c), sl = slope[at];
       s.distance += Math.hypot(d, e - last);
       last = e;
       if (Math.abs(e - ref) >= 3) { // ignore bumps under 3 m so noise is not counted as climbing
@@ -164,6 +221,11 @@ export function routeStats(path, grid) {
         ref = e;
       }
       s.maxSlope = Math.max(s.maxSlope, sl);
+      if (way[at]) s.onWay += d;
+      else {
+        s.maxOffWay = Math.max(s.maxOffWay, sl);
+        if (tree[at] >= 0.5) s.inTrees += d;
+      }
       if (sl >= 30) s.over30 += d;
       if (sl >= 35) s.over35 += d;
     }
@@ -172,8 +234,8 @@ export function routeStats(path, grid) {
   return s;
 }
 
-export function solve({ heights, w, h, cell, step, start, end }) {
-  const grid = buildGrid(heights, w, h, cell, step);
+export function solve({ heights, w, h, cell, step, start, end, trees, ways = [], creeks = [] }) {
+  const grid = buildGrid(heights, w, h, cell, step, { trees, ways: burnLines(ways, w, h), creeks: burnLines(creeks, w, h) });
   const snap = (p) => [Math.min(grid.w - 1, Math.floor(p[0] / step)), Math.min(grid.h - 1, Math.floor(p[1] / step))];
   const raw = findPath(grid, snap(start), snap(end));
   if (!raw) return null;

@@ -66,3 +66,21 @@ test('no route when a 60 degree wall blocks everything', () => {
   const f = (x, y) => 100 + Math.max(0, Math.min(300, (y - 400) * Math.tan(Math.PI / 3)));
   assert.equal(R.solve({ heights: field(80, 120, 9, f), w: 80, h: 120, cell: 9, step: 1, start: [40, 5], end: [40, 110] }), null);
 });
+const flat = { heights: field(100, 100, 9, () => 100), w: 100, h: 100, cell: 9, step: 1, start: [5, 50], end: [95, 50] };
+test('a trail is worth a detour', () => {
+  const r = R.solve({ ...flat, heights: flat.heights.slice(), ways: [{ code: R.TRAIL, pts: [[5, 50], [20, 35], [80, 35], [95, 50]] }] });
+  assert.ok(r.stats.onWay > 0.9 * r.stats.distance);
+});
+test('thick trees are avoided when there is a way round', () => {
+  const trees = new Uint8Array(1e4);
+  for (let y = 30; y < 100; y++) trees.fill(255, y * 100 + 40, y * 100 + 60);
+  assert.ok(R.solve({ ...flat, heights: flat.heights.slice(), trees }).stats.inTrees < 10); // metres; may brush the edge
+});
+test('goes round a hill instead of over it', () => {
+  const hill = field(100, 100, 9, (x, y) => 100 + 120 * Math.exp(-((x - 450) ** 2 + (y - 430) ** 2) / 30000));
+  assert.ok(R.solve({ ...flat, heights: hill }).stats.gain < 25);
+});
+test('burned lines have no gaps', () => {
+  const b = R.burnLines([{ code: 1, pts: [[0.5, 0.5], [9.5, 6.5]] }], 10, 8);
+  for (let x = 0; x < 10; x++) assert.ok([0, 1, 2, 3, 4, 5, 6, 7].some((y) => b[y * 10 + x]));
+});

@@ -1,56 +1,31 @@
 import * as maplibregl from '../vendor/maplibre-gl.mjs';
 import * as T from './terrain.js';
 import * as Wx from './weather.js';
+import contour from '../vendor/maplibre-contour.mjs';
+import * as Land from './landcover.js';
 import { loadDanger } from './avalanche.js';
+import { addSymbols, buildStyle, fillLegend } from './style.js';
 
 const $ = (id) => document.getElementById(id);
 const BOUNDS = [[-149.48, 60.62], [-148.92, 60.95]];
 const VIEW = [[-149.27, 60.725], [-149.06, 60.83]];
-const HALO = { 'text-color': '#fff', 'text-halo-color': '#0b1016', 'text-halo-width': 1.8 };
 const empty = { type: 'FeatureCollection', features: [] };
 
 maplibregl.addProtocol('slope', T.slopeProtocol);
 const clouds = document.createElement('canvas');
 clouds.width = 96; clouds.height = 120;
 
-const label = (id, kind, size, extra = {}) => ({
-  id, type: 'symbol', source: 'places', filter: ['==', ['get', 'kind'], kind],
-  layout: { 'text-field': ['get', 'label'], 'text-font': ['Roboto', 'Inter', 'sans-serif'], 'text-size': size, 'text-padding': 4, ...extra },
-  paint: HALO
+const dem = new contour.DemSource({ url: T.TILE_URL, encoding: 'terrarium', maxzoom: 14, worker: true, cacheSize: 120 });
+dem.setupMaplibre(maplibregl);
+const contourUrl = dem.contourProtocolUrl({
+  multiplier: 3.28084, // feet; [thin, bold] by zoom
+  thresholds: { 9: [500, 1000], 11: [200, 1000], 12: [100, 500], 13: [50, 250], 14: [40, 200], 15: [20, 100] }
 });
 
 const map = new maplibregl.Map({
-  container: 'map', bounds: VIEW, maxBounds: BOUNDS, minZoom: 10.5, maxZoom: 16,
+  container: 'map', bounds: VIEW, maxBounds: BOUNDS, minZoom: 10.5, maxZoom: 17,
   dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
-  style: {
-    version: 8,
-    sources: {
-      dem: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14, bounds: BOUNDS.flat(),
-        tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
-        attribution: 'Elevation: <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> (USGS 3DEP and others)' },
-      slope: { type: 'raster', tileSize: 256, minzoom: 11, maxzoom: T.BASE_Z, tiles: ['slope://{z}/{x}/{y}'], bounds: BOUNDS.flat() },
-      clouds: { type: 'canvas', canvas: clouds, coordinates: Wx.CLOUD_CORNERS, animate: false },
-      roads: { type: 'geojson', data: 'data/roads.geojson', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Overture Maps' },
-      places: { type: 'geojson', data: 'data/places.geojson' },
-      route: { type: 'geojson', data: empty }
-    },
-    layers: [
-      { id: 'bg', type: 'background', paint: { 'background-color': '#2b2d30' } },
-      { id: 'relief', type: 'hillshade', source: 'dem', paint: {
-        'hillshade-exaggeration': 0.9, 'hillshade-illumination-direction': 315,
-        'hillshade-shadow-color': '#020203', 'hillshade-highlight-color': '#8d9196', 'hillshade-accent-color': '#0c0d0f' } },
-      { id: 'clouds', type: 'raster', source: 'clouds', paint: { 'raster-fade-duration': 0 } },
-      { id: 'slope', type: 'raster', source: 'slope', paint: { 'raster-opacity': 0.55, 'raster-resampling': 'nearest', 'raster-fade-duration': 0 } },
-      { id: 'trail', type: 'line', source: 'roads', filter: ['==', ['get', 'kind'], 'trail'], paint: { 'line-color': '#e6ebf0', 'line-width': 1, 'line-opacity': 0.6, 'line-dasharray': [3, 3] } },
-      { id: 'highway', type: 'line', source: 'roads', filter: ['==', ['get', 'kind'], 'highway'], paint: { 'line-color': '#e6ebf0', 'line-width': 1.6 } },
-      { id: 'route-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0b1016', 'line-width': 9 } },
-      { id: 'route-edge', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#fff', 'line-width': 6.5 } },
-      { id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ff1f14', 'line-width': 4.5 } },
-      { id: 'highway-name', type: 'symbol', source: 'roads', filter: ['==', ['get', 'kind'], 'highway'], layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': ['Roboto', 'Inter', 'sans-serif'], 'text-size': 11, 'symbol-spacing': 400 }, paint: HALO },
-      label('pass', 'pass', 14),
-      label('peaks', 'peak', 12)
-    ]
-  }
+  style: buildStyle({ bounds: BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, cloudCanvas: clouds, empty })
 });
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
@@ -59,12 +34,8 @@ map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-rig
 map.once('idle', () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
 map.on('error', (e) => console.warn('Map:', e.error?.message ?? e));
 
-for (const c of [...T.SLOPE_CLASSES].reverse()) {
-  const s = document.createElement('span'), i = document.createElement('i');
-  i.style.background = `rgb(${c.color})`;
-  s.append(i, c.label);
-  $('legend').append(s);
-}
+fillLegend($('legend'));
+map.once('style.load', () => addSymbols(map));
 
 // ---- layer toggles ----
 const toggle = (btn, layer, also) => $(btn).addEventListener('click', () => {
@@ -130,7 +101,16 @@ Promise.all([Wx.loadClouds(), loaded]).then(([c]) => {
   show();
 }).catch((e) => { console.warn(e); $('when').textContent = 'Clouds unavailable'; });
 
+// ---- forest ----
+Promise.all([Land.forestLayer(), loaded]).then(([f]) => {
+  map.addSource('forest', { type: 'canvas', animate: false, ...f });
+  map.addLayer({ id: 'forest', type: 'raster', source: 'forest', paint: { 'raster-fade-duration': 0 } }, 'water');
+}).catch((e) => console.warn('Forest:', e));
+
 // ---- up-track ----
+const json = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); });
+let ground;
+const groundLines = () => (ground ??= Promise.all([json('data/roads.geojson'), json('data/water.geojson')]).catch((e) => { ground = null; throw e; }));
 const worker = new Worker(new URL('./route-worker.js', import.meta.url), { type: 'module' });
 const pins = [];
 let job = 0;
@@ -163,18 +143,19 @@ async function computeRoute() {
   $('busy').textContent = 'Reading terrain…';
   $('busy').hidden = false;
   try {
-    const pad = Math.max(1200, span * 0.35) / cell;
+    const pad = Math.max(1500, span * 0.35) / cell;
     const x0 = Math.floor(Math.min(a[0], b[0]) - pad), y0 = Math.floor(Math.min(a[1], b[1]) - pad);
     const w = Math.ceil(Math.max(a[0], b[0]) + pad) - x0, h = Math.ceil(Math.max(a[1], b[1]) + pad) - y0;
-    const heights = await T.heightWindow(x0 - 1, y0 - 1, w + 2, h + 2);
+    const [heights, trees, [roads, water]] = await Promise.all([T.heightWindow(x0 - 1, y0 - 1, w + 2, h + 2), Land.treesFor(x0, y0, w, h), groundLines()]);
     if (id !== job) return;
-    const r = await inWorker({ id, heights, w, h, cell, step: w * h > 700000 ? 2 : 1, start: [a[0] - x0, a[1] - y0], end: [b[0] - x0, b[1] - y0] }, [heights.buffer]);
+    const r = await inWorker({ id, heights, w, h, cell, step: w * h > 700000 ? 2 : 1, start: [a[0] - x0, a[1] - y0], end: [b[0] - x0, b[1] - y0],
+      trees, ways: Land.linesFor(roads, x0, y0, w, h, Land.wayCode), creeks: Land.linesFor(water, x0, y0, w, h, Land.creekCode) }, [heights.buffer, trees.buffer]);
     if (id !== job) return;
     if (!r) return say('No track found', 'Every way there crosses 45° or steeper ground. Drag a point and try again.');
     setRoute(r.path.map(([x, y]) => [T.xToLon(x + x0, z), T.yToLat(y + y0, z)]));
-    const s = r.stats, ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
-    say(`${(s.distance / 1609.344).toFixed(1)} mi · ${ft(s.gain).toLocaleString()} ft up · about ${Math.floor(min / 60)} h ${min % 60} min`,
-      `Steepest ground crossed ${Math.round(s.maxSlope)}°. Drag a point to adjust.`,
+    const s = r.stats, mi = (m) => (m / 1609.344).toFixed(1), ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
+    say(`${mi(s.distance)} mi · ${ft(s.gain).toLocaleString()} ft up · about ${Math.floor(min / 60)} h ${min % 60} min`,
+      `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees. Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.`,
       s.maxSlope >= 30 ? `Crosses avalanche terrain: ${ft(s.over30).toLocaleString()} ft of track on slopes of 30° or more${s.over35 >= 3 ? `, ${ft(s.over35).toLocaleString()} ft on 35° or more` : ''}.` : '');
   } catch (e) {
     console.warn(e);
@@ -202,7 +183,7 @@ loaded.then(() => {
     setRoute(null);
     $('busy').hidden = true;
     $('clear').hidden = true;
-    say('Tap the map to set your start', 'Then tap your end point. The track prefers low-angle ground.');
+    say('Tap the map to set your start', 'Then tap your end point. The track prefers trails, roads and low-angle ground.');
   };
 });
 

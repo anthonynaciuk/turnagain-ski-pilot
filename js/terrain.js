@@ -5,7 +5,7 @@
 
 export const TILE = 256;
 export const BASE_Z = 13;
-const URL_T = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+export const TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 const EARTH = 40075016.686;
 
 export const SLOPE_CLASSES = [
@@ -98,7 +98,7 @@ function lru(limit, make) {
 }
 
 const heightCache = lru(140, async (x, y) => {
-  const url = URL_T.replace('{z}', BASE_Z).replace('{x}', x).replace('{y}', y);
+  const url = TILE_URL.replace('{z}', BASE_Z).replace('{x}', x).replace('{y}', y);
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Elevation tile ${res.status}`);
   const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });

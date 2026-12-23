@@ -1,0 +1,48 @@
+// Real-terrain route checks without a browser. Needs network for elevation tiles, plus python3 with pillow.
+// node tests/routes.mjs [out.json]
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import * as T from '../js/terrain.js';
+import { solve } from '../js/route.js';
+import { linesFor, wayCode, creekCode } from '../js/landcover.js';
+const PY = process.env.PY ?? 'python3', here = new URL('..', import.meta.url).pathname;
+const read = (f) => JSON.parse(readFileSync(`${here}data/${f}.geojson`));
+const roads = read('roads'), water = read('water');
+export const ROUTES = [
+  ['Tincan lot to top of Tincan', [-149.1988, 60.7957], [-149.1424, 60.7820]],
+  ['Highway at the pass to Sunburst', [-149.1852, 60.8040], [-149.1785, 60.7582]],
+  ['Sunburst lot to Sunburst', [-149.2220, 60.7790], [-149.1785, 60.7582]],
+  ["Eddie's lot to Eddie's top", [-149.1258, 60.8252], [-149.1131, 60.7947]],
+  ['Sunburst lot to Pastoral', [-149.2220, 60.7790], [-149.1727, 60.7327]],
+  ['Sunburst lot to point 4,226 (Magnum side)', [-149.2220, 60.7790], [-149.1879, 60.7444]]
+];
+const cut = `
+import sys,io,struct,urllib.request,numpy as np
+from concurrent.futures import ThreadPoolExecutor
+from PIL import Image
+Image.MAX_IMAGE_PIXELS=None
+x0,y0,w,h=map(int,sys.argv[1:5]); X,Y=x0-1,y0-1; W,H=w+2,h+2; o=np.zeros((H,W),'f4')
+def g(p):
+    r=urllib.request.urlopen(f'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/13/{p[0]}/{p[1]}.png').read()
+    m=np.asarray(Image.open(io.BytesIO(r)).convert('RGB')).astype('f8'); return p,m[...,0]*256+m[...,1]+m[...,2]/256-32768
+with ThreadPoolExecutor(8) as e:
+    for (a,b),m in e.map(g,[(a,b) for a in range(X//256,(X+W-1)//256+1) for b in range(Y//256,(Y+H-1)//256+1)]):
+        l,r,t,d=max(X,a*256),min(X+W,a*256+256),max(Y,b*256),min(Y+H,b*256+256); o[t-Y:d-Y,l-X:r-X]=m[t-b*256:d-b*256,l-a*256:r-a*256]
+c=np.asarray(Image.open(sys.argv[5]).convert('L').crop((x0-177675,y0-597541,x0-177675+w,y0-597541+h)))
+sys.stdout.buffer.write(o.tobytes()+c.tobytes())`;
+const out = [];
+for (const [name, A, B] of ROUTES) {
+  const [a, b] = [A, B].map(([x, y]) => [T.lonToX(x, 13), T.latToY(y, 13)]);
+  const cell = T.metresPerPixel((a[1] + b[1]) / 2, 13), span = Math.hypot(a[0] - b[0], a[1] - b[1]) * cell, pad = Math.max(1500, span * 0.35) / cell;
+  const x0 = Math.floor(Math.min(a[0], b[0]) - pad), y0 = Math.floor(Math.min(a[1], b[1]) - pad);
+  const w = Math.ceil(Math.max(a[0], b[0]) + pad) - x0, h = Math.ceil(Math.max(a[1], b[1]) + pad) - y0, n = (w + 2) * (h + 2) * 4;
+  const buf = execFileSync(PY, ['-c', cut, x0, y0, w, h, `${here}data/canopy.png`], { maxBuffer: 1e9 }), copy = new Uint8Array(buf).buffer;
+  const t = Date.now();
+  const r = solve({ heights: new Float32Array(copy, 0, n / 4), trees: new Uint8Array(copy, n), w, h, cell, step: w * h > 700000 ? 2 : 1,
+    start: [a[0] - x0, a[1] - y0], end: [b[0] - x0, b[1] - y0], ways: linesFor(roads, x0, y0, w, h, wayCode), creeks: linesFor(water, x0, y0, w, h, creekCode) });
+  if (!r) { console.log(name, 'NO ROUTE'); process.exitCode = 1; continue; }
+  const s = r.stats, mi = (m) => (m / 1609.344).toFixed(2), ft = (m) => Math.round(m * 3.28084);
+  console.log(`${name}: ${mi(s.distance)} mi, +${ft(s.gain)} -${ft(s.loss)} ft, on way ${mi(s.onWay)} mi, trees ${mi(s.inTrees)} mi, max ${s.maxSlope.toFixed(0)}°, >30° ${ft(s.over30)} ft, ${Date.now() - t} ms, ${w}x${h}`);
+  out.push({ name, path: r.path.map(([x, y]) => [T.xToLon(x + x0, 13), T.yToLat(y + y0, 13)]) });
+}
+if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify(out));
