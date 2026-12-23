@@ -157,9 +157,10 @@ export const skyAt = (sky, h) => sky.geo.points.slice(sky.geo.cols * sky.geo.row
   const p = sky.geo.cols * sky.geo.rows + i;
   return skyWord(sky.v.cloud[h][p], sky.v.rain[h][p]);
 });
-/** Arrows at the grid points, pointing the way the wind blows. */
+const windRank = (i, { cols, rows }) => { const c = i % cols, r = Math.floor(i / cols); return c === (cols - 1) / 2 && r === (rows - 1) / 2 ? 0 : c % 2 || r % 2 ? 2 : 1; };
+/** Arrows at the grid points, pointing the way the wind blows. `rank` thins them: 0 the middle, 1 every other point, 2 the rest. */
 export const windArrows = (grid, h) => ({ type: 'FeatureCollection', features: grid.geo.points.map((p, i) => ({ type: 'Feature',
-  properties: { to: (grid.v.dir[h][i] + 180) % 360, gust: String(Math.round(grid.v.gust[h][i])) }, geometry: { type: 'Point', coordinates: p } })) });
+  properties: { rank: windRank(i, grid.geo), to: (grid.v.dir[h][i] + 180) % 360, gust: String(Math.round(grid.v.gust[h][i])) }, geometry: { type: 'Point', coordinates: p } })) });
 
 // ---- several models at one point ----
 export const MODELS = { ecmwf_ifs: 'ECMWF', gfs_seamless: 'GFS', icon_seamless: 'ICON', gem_seamless: 'GEM', ncep_rrfs_north_america: 'RRFS' };

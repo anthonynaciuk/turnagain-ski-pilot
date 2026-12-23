@@ -53,7 +53,11 @@ Agent time: about 20 minutes. Outside services: $0. The cost of condensing the l
 
 About 24,000 output tokens, $1.30 and 5 minutes of agent time, including docs and push. Outside services: $0.
 
-**All four rounds: about 217,000 output tokens, 46 minutes, $14.20.**
+## Round 5, first part: fewer wind arrows when zoomed out (23 December 2026 UTC)
+
+About 9,000 output tokens, 5 minutes and $0.50 (estimated from round 4's cost per token). Map data size: no change. Outside services: $0.
+
+**Before round 5, all four rounds: about 217,000 output tokens, 46 minutes, $14.20.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

@@ -79,6 +79,12 @@ test('24 hour snow is the sum of the last 24 hours', () => {
   assert.equal(g.v.snow24[30][3], 6);
   assert.equal(Wx.weatherAt(g, 30, -149.2, 60.8).snow24, 6);
 });
+test('wind arrows thin out evenly: 1, then 9, then all 25', () => {
+  const geo = Wx.gridFor([-149.5, 60.6, -148.9, 60.97]), row = geo.points.map(() => 10);
+  const ranks = Wx.windArrows({ geo, v: { dir: [row], gust: [row] } }, 0).features.map((f) => f.properties.rank);
+  assert.deepEqual([0, 1, 2].map((k) => ranks.filter((r) => r <= k).length), [1, 9, 25]);
+  assert.equal(ranks[12], 0);
+});
 test('temperature falls with height; wind direction averages across north', () => {
   const j = Wx.sampleGrid(geo, now);
   j.forEach((p, i) => { p.elevation = 100; p.hourly.temperature_2m.fill(30); p.hourly.wind_direction_10m.fill(i % 2 ? 350 : 10); });

@@ -9,6 +9,13 @@ const kind = (...k) => ['in', ['get', 'kind'], ['literal', k]];
 const zoom = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops];
 const round = { 'line-join': 'round', 'line-cap': 'round' };
 
+// Wind arrows stay at least about 100 px apart: one per area far out, then 9, then all 25.
+export const WIND = [['wind-0', 0, 0], ['wind-1', 7.6, 1], ['wind-2', 8.6, 2]];
+const besideName = ['step', ['zoom'], ['literal', [0, 28]], REGIONAL, ['literal', [0, 0]]]; // the area's name sits on the middle point
+const windArrow = (id, minzoom, rank) => ({ id, type: 'symbol', source: 'wind', minzoom, filter: ['==', ['get', 'rank'], rank],
+  layout: { visibility: 'none', 'icon-image': 'wind', 'icon-rotate': ['get', 'to'], 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map',
+    'text-field': ['concat', ['get', 'gust'], ' mph'], 'text-font': FONT, 'text-size': 11, 'text-offset': [0, 1.7], 'text-allow-overlap': true },
+  paint: { ...HALO, ...(rank ? {} : { 'icon-translate': besideName, 'text-translate': besideName }) } });
 const text = (id, source, filter, size, paint = HALO, layout = {}, more = {}) => ({
   id, type: 'symbol', source, filter, ...more,
   layout: { 'text-field': ['get', 'label'], 'text-font': FONT, 'text-size': size, 'text-padding': 3, ...layout }, paint
@@ -76,8 +83,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
         layout: { 'icon-image': ['get', 'kind'], 'icon-size': zoom(11.5, 0.65, 14, 1), 'symbol-sort-key': ['get', 'rank'],
           'text-field': ['step', ['zoom'], '', 12.5, ['coalesce', ['get', 'label'], '']], 'text-font': FONT, 'text-size': 11,
           'text-optional': true, 'text-anchor': 'top', 'text-offset': [0, 0.9] }, paint: HALO },
-      { id: 'wind-arrow', type: 'symbol', source: 'wind', layout: { 'icon-image': 'wind', 'icon-rotate': ['get', 'to'], 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map',
-        'text-field': ['concat', ['get', 'gust'], ' mph'], 'text-font': FONT, 'text-size': 11, 'text-offset': [0, 1.7], 'text-allow-overlap': true }, paint: HALO },
+      ...WIND.map(([id, minzoom, rank]) => windArrow(id, minzoom, rank)),
       text('land-name', 'places', kind('land'), 11, { ...HALO, 'text-color': '#d5dce3' }, {}, { minzoom: 11.5 }),
       text('town-name', 'places', kind('town'), 13),
       text('pass-name', 'places', kind('pass'), 13, HALO, {}, { minzoom: 10 }),

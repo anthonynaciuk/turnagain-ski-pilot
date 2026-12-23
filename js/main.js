@@ -9,7 +9,7 @@ import * as Sheets from './sheets.js';
 import './safety.js';
 import { $, el } from './dom.js';
 import { ALL_VIEW, BANDS_FT, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, middle, regionAt } from './regions.js';
-import { addSymbols, buildStyle, fillLegend } from './style.js';
+import { WIND, addSymbols, buildStyle, fillLegend } from './style.js';
 
 const empty = { type: 'FeatureCollection', features: [] };
 const box = ([w, s, e, n]) => [[[w, s], [e, s], [e, n], [w, n], [w, s]]];
@@ -120,7 +120,7 @@ function showWeather() {
   showSky();
   const patch = kind === 'snow' || kind === 'wind';
   map.setLayoutProperty('weather', 'visibility', patch ? 'visible' : 'none');
-  map.setLayoutProperty('wind-arrow', 'visibility', kind === 'wind' ? 'visible' : 'none');
+  for (const [id] of WIND) map.setLayoutProperty(id, 'visibility', kind === 'wind' ? 'visible' : 'none');
   if (patch) {
     Wx.drawLayer(wxCanvas, grid, kind, +$('hour').value);
     const src = map.getSource('weather');

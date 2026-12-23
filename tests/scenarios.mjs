@@ -98,6 +98,12 @@ const scenarios = {
     await p.click('[data-wx=wind]');
     assert.match(await p.textContent('#wx-now'), /^E 15, gusts 30 mph/);
     await settle(p); await shot(p, 'wind');
+    const zoomTo = (z) => p.evaluate((zoom) => window.__map.jumpTo({ center: [-149.2, 60.79], zoom }), z);
+    for (const [z, layers] of [[8.8, 3], [8, 2], [7, 1]]) {
+      await zoomTo(z); await settle(p); await shot(p, `wind-z${z}`);
+      assert.equal(await p.evaluate(() => new Set(window.__map.queryRenderedFeatures({ layers: ['wind-0', 'wind-1', 'wind-2'] }).map((f) => f.layer.id)).size), layers);
+    }
+    await zoomTo(11); await settle(p);
     await p.click('#wx-now');
     await p.waitForFunction(() => /RRFS/.test(document.querySelector('#s-body').textContent));
     assert.match(await sheet(p), /Models: (split|mixed|agree)/);
