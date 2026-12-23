@@ -21,17 +21,30 @@ const chip = (n) => {
   return i;
 };
 
-/** Eight aspects by three elevations; the center is the highest ground. */
-function rose(problem) {
-  const g = svg('svg', { viewBox: '-46 -46 92 92', width: 92, height: 92, role: 'img', 'aria-label': `Where: ${[...problem.at].join(', ') || 'not given'}` });
+/** Eight aspects by three elevations; the center is the highest ground. `paint(aspect, band)` gives each cell's attributes. */
+function drawRose(size, label, paint, north = true) {
+  const v = north ? 46 : 37.5, g = svg('svg', { viewBox: `${-v} ${-v} ${2 * v} ${2 * v}`, width: size, height: size, role: 'img', 'aria-label': label });
   const p = (r, a) => `${(r * Math.sin(a)).toFixed(1)} ${(-r * Math.cos(a)).toFixed(1)}`;
   for (let a = 0; a < 8; a++) for (let b = 0; b < 3; b++) {
     const r0 = (2 - b) * 12, r1 = r0 + 12, a0 = ((a - 0.5) * Math.PI) / 4, a1 = a0 + Math.PI / 4;
     g.append(svg('path', { d: `M${p(r0, a0)}L${p(r1, a0)}A${r1} ${r1} 0 0 1 ${p(r1, a1)}L${p(r0, a1)}A${r0} ${r0} 0 0 0 ${p(r0, a0)}Z`,
-      fill: Av.hits(problem, a, b) ? '#f7941e' : '#1a222c', stroke: '#9aa7b4', 'stroke-width': 0.7 }));
+      stroke: '#9aa7b4', 'stroke-width': 0.7, ...paint(a, b) }));
   }
-  g.append(svg('text', { x: 0, y: -38.5, 'text-anchor': 'middle', 'font-size': 8, fill: '#e6ebf0' }, 'N'));
+  if (north) g.append(svg('text', { x: 0, y: -38.5, 'text-anchor': 'middle', 'font-size': 8, fill: '#e6ebf0' }, 'N'));
   return g;
+}
+const rose = (problem) => drawRose(92, `Where: ${[...problem.at].join(', ') || 'not given'}`, (a, b) => ({ fill: Av.hits(problem, a, b) ? '#f7941e' : '#1a222c' }));
+
+/** Today's danger as a rose. Ring color is the rating for that elevation; the aspects where the forecast names an
+ *  avalanche problem are at full strength. Without the full forecast every cell shows the zone's overall rating. */
+export function dangerRose({ zone, product, sample }, size, north = false) {
+  const rated = zone?.current, full = rated && !sample && product?.expires && +product.expires > Date.now() && product.today?.some(Boolean) ? product : null;
+  const named = (a, b) => !full?.problems.length || full.problems.some((q) => Av.hits(q, a, b));
+  return drawRose(size, rated ? `Avalanche danger rose, ${zone.label} overall` : 'No current rating', (a, b) => {
+    if (!rated) return { fill: '#1a222c', 'stroke-width': north ? 0.7 : 1.6 };
+    const n = full ? full.today[b] : zone.level;
+    return { fill: n ? Av.COLORS[n] : '#1a222c', 'fill-opacity': named(a, b) ? 1 : 0.65, stroke: n === 5 ? '#fff' : '#0b1016', 'stroke-width': north ? 0.9 : 1.4 };
+  }, north);
 }
 
 const observations = (region) => region && el('p', link(region.obs, 'Recent observations'), el('span.mute', ' on the center’s own site. They are not in the public feed.'));
@@ -46,6 +59,7 @@ export function dangerSheet({ zone, sample, product, failed, region, now = Date.
     const live = !!product.expires && now < +product.expires;
     if (!live) body.push(el('div.box.bad', el('strong', 'Expired'), `This expired ${dayTime(product.expires)}. Do not use it as today’s danger.`));
     body.push(el('p.mute', `${product.type === 'summary' ? 'Conditions summary' : 'Forecast'} issued ${dayTime(product.issued)}${product.author ? ` by ${product.author}` : ''}. ${live ? `Good until ${dayTime(product.expires)}.` : ''}`));
+    if (live && zone.current && product.today?.some(Boolean)) body.push(el('div.prob', dangerRose({ zone, product }, 92, true), el('p.mute', 'Center is the highest ground. Color is the danger at that elevation. Strong color marks the aspects where the forecast names a problem. Faded is not safe: the rating covers every aspect.')));
     if (product.today?.some(Boolean)) body.push(el('h3', 'Danger by elevation'), el('div.bands',
       el('div.mute', el('span', ''), el('span', live ? 'Now' : 'Then'), el('span', product.tomorrow ? 'Next day' : '')),
       [2, 1, 0].map((b) => el('div', el('span', names[b]), chip(product.today[b]), product.tomorrow ? chip(product.tomorrow[b]) : ''))));

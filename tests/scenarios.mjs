@@ -63,7 +63,11 @@ const sheet = (page) => page.$eval('#sheet', (e) => e.innerText);
 const scenarios = {
   async plan() {
     const p = await open();
-    assert.equal(await p.textContent('#danger'), 'High danger');
+    assert.equal(await p.textContent('#danger'), 'High');
+    assert.equal(await p.locator('#danger svg path').count(), 24);
+    const cover = await p.evaluate(() => { const m = document.querySelector('#map').getBoundingClientRect(); return [...document.querySelectorAll('.top > *')].reduce((a, e) => { const r = e.getBoundingClientRect(); return a + r.width * r.height; }, 0) / (m.width * m.height); });
+    console.log(`cards cover ${(cover * 100).toFixed(1)}% of the map`);
+    assert.ok(cover < 0.1);
     assert.match(await p.textContent('#wx-now'), /^Clear · 40% cloud/);
     assert.equal(await p.getAttribute('[data-wx=cloud]', 'aria-pressed'), 'false', 'no cloud shading at line level');
     const r = await route(p, 'pastoral', [-149.222, 60.779], [-149.1727, 60.7327]);

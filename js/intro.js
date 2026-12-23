@@ -37,7 +37,7 @@ function start({ map, regional, hasRoute }, again) {
       enter: () => { hour = $('hour').value; }, at: box('days', 'hour'), done: () => $('hour').value !== hour },
     { title: 'Pick where to ski', tap: 'Tap Turnagain Pass', text: 'Tapping anywhere on this map zooms in there.', at: spot(middle(REGIONS[0]), 44), done: () => !regional() },
     { title: 'Know the slope angle', text: 'Yellow starts at 27°, red at 35°, blue is 50° and up. Most avalanches start on slopes of 30° to 45°. No color doesn’t mean safe: slopes above can still reach you.', at: box('legend'), low: true },
-    { title: 'Read the avalanche forecast', tap: 'Tap the danger button', text: 'Read it, then close it with ✕.', enter: () => { closed = sheet(); }, at: box('danger'), off: () => $('danger').disabled, done: () => closed() },
+    { title: 'Read the avalanche forecast', tap: 'Tap the danger rose', text: 'The center is the highest ground and color is the danger there. Read the forecast, then close it with ✕.', enter: () => { closed = sheet(); }, at: box('danger'), off: () => $('danger').disabled, done: () => closed() },
     { title: 'Set your start', tap: 'Tap inside the circle', text: 'This is the Tincan parking lot.',
       enter: () => { clear(); view([FROM, TO], { top: 190, bottom: 200, left: 70, right: 70 }); }, at: spot(FROM), done: () => pins() > 0 },
     { title: 'Set your end point', tap: 'Tap inside the circle', text: 'This is the top of Tincan. The track takes a few seconds to appear.', at: spot(TO), done: () => pins() > 1 && (hasRoute() || /^(No track|Could not|Points are)/.test($('r-title').textContent)) },

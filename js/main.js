@@ -102,20 +102,20 @@ async function loadDanger() {
   if (job === zoneJob) { showDanger(); showFlags(); }
 }
 function showDanger() {
-  const { zone: z, sample, product } = danger, pill = $('danger'), [dot, text] = pill.children;
-  let status = 'No avalanche forecast here';
-  if (regional()) status = 'Pick an area for danger';
-  else if (z) {
-    status = `${z.label} danger`;
-    if (sample) status = `SAMPLE, not a forecast: ${z.label}`;
-    else if (!z.current) status = product?.expires && +product.expires < Date.now() ? 'Forecast expired' : 'No danger rating';
-    if (z.warning && !sample) status += ' · Avalanche warning';
+  const { zone: z, sample, product } = danger, pill = $('danger'), [icon, text] = pill.children;
+  let status = 'No forecast here', full = 'No avalanche forecast here';
+  if (z) {
+    status = z.label; full = `${z.label} avalanche danger`;
+    if (sample) full = status = `SAMPLE, not a forecast: ${z.label}`;
+    else if (!z.current) full = status = product?.expires && +product.expires < Date.now() ? 'Forecast expired' : 'No danger rating';
+    if (z.warning && !sample) { status += ' · Avalanche warning'; full += ', avalanche warning'; }
   }
   text.textContent = status;
-  const live = z?.current && !regional();
-  pill.classList.toggle('not-current', !live);
-  Object.assign(dot.style, live ? { background: z.color, borderColor: z.level === 5 ? '#fff' : z.color } : { background: '', borderColor: '' });
-  pill.disabled = !z || regional();
+  pill.setAttribute('aria-label', full);
+  pill.classList.toggle('not-current', !z?.current || !!sample);
+  icon.replaceChildren(Sheets.dangerRose(danger, 34));
+  pill.disabled = !z;
+  pill.hidden = regional(); // zoomed out there is no one zone to rate
 }
 $('danger').onclick = () => { if (danger?.zone) Sheets.dangerSheet(danger); };
 
@@ -160,7 +160,7 @@ function showSky() {
 }
 const wideWeather = Wx.loadSky(MAP_BOUNDS, REGIONS.map(middle));
 wideWeather.then(async (s) => { await loaded; sky = s; showWeather(); });
-const goRegional = () => map.fitBounds(ALL_VIEW, { duration: 0, padding: { top: 130, bottom: 40, left: 58, right: 58 } });
+const goRegional = () => map.fitBounds(ALL_VIEW, { duration: 0, padding: { top: 100, bottom: 40, left: 58, right: 58 } });
 const weather = Wx.loadGrid(AREA);
 async function startWeather() {
   const g = await weather;
@@ -215,7 +215,7 @@ function arrive() {
   readout();
   if (grid) showSky();
   showWind();
-  loadDanger().catch((e) => { console.warn(e); $('danger').lastElementChild.textContent = 'Avalanche danger unavailable'; });
+  loadDanger().catch((e) => { console.warn(e); $('danger').lastElementChild.textContent = 'Danger unavailable'; });
 }
 
 // ---- up-track ----

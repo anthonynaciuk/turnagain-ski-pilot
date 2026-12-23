@@ -135,10 +135,10 @@ export function addSymbols(map) {
 }
 
 export function fillLegend(el) {
-  for (const c of [...SLOPE_CLASSES].reverse()) {
+  for (const c of SLOPE_CLASSES) {
     const s = document.createElement('span'), i = document.createElement('i');
     i.style.background = `rgb(${c.color})`;
-    s.append(i, c.label);
+    s.append(i, c.label === '27' ? '27°' : c.label);
     el.append(s);
   }
 }
