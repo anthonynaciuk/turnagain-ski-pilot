@@ -13,17 +13,16 @@ import { offerIntro } from './intro.js';
 import { WIND, addSymbols, buildStyle, fillLegend } from './style.js';
 
 const empty = { type: 'FeatureCollection', features: [] };
-const box = ([w, s, e, n]) => [[[w, s], [e, s], [e, n], [w, n], [w, s]]];
 const feature = (properties, type, coordinates) => ({ type: 'Feature', properties, geometry: { type, coordinates } });
-/** The test area's outline, the passes with their sky at the picked hour, and a few towns to steer by. */
+/** The passes with their sky at the picked hour, and a few towns to steer by. */
 const areasWith = (sky = []) => ({ type: 'FeatureCollection', features: [
-  feature({ outline: 1 }, 'LineString', box(AREA)[0]), ...REGIONS.map((r, i) => feature({ id: r.id, name: r.name, sky: sky[i] ?? '' }, 'Point', middle(r))),
+  ...REGIONS.map((r, i) => feature({ id: r.id, name: r.name, sky: sky[i] ?? '' }, 'Point', middle(r))),
   ...Object.entries(TOWNS).map(([town, at]) => feature({ town }, 'Point', at))] });
 const remembered = () => { try { return localStorage.getItem('area'); } catch { return null; } };
 const first = REGIONS.find((r) => r.id === remembered()) ?? REGIONS[0];
 
 maplibregl.addProtocol('slope', T.slopeProtocol);
-const wxCanvas = el('canvas', { width: 228, height: 156 });
+const wxCanvas = el('canvas', { width: 256, height: 256 });
 contour.workerUrl = T.fixedWorker(contour.workerUrl);
 const skyCanvas = el('canvas', { width: 512, height: 512 }), skyCorners = Wx.skyGrid(MAP_BOUNDS, []).corners;
 const dem = new contour.DemSource({ url: T.TILE_URL, encoding: 'terrarium', maxzoom: 14, worker: true, cacheSize: 120, timeoutMs: 30000 });
@@ -36,7 +35,7 @@ const contourUrl = dem.contourProtocolUrl({
 const map = new maplibregl.Map({
   container: 'map', bounds: first.view, maxBounds: MAP_BOUNDS, minZoom: 5.3, maxZoom: 17,
   dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
-  style: buildStyle({ bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: Wx.areaGrid(AREA).corners, skyCanvas, skyCorners, areas: areasWith(), empty })
+  style: buildStyle({ bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: skyCorners, skyCanvas, skyCorners, areas: areasWith(), empty })
 });
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
@@ -50,9 +49,12 @@ const loaded = new Promise((ok) => map.once('load', ok));
 $('s-close').onclick = () => $('sheet').close();
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').close(); });
 
-let sky = null, here = false, grid = null, danger = null, route = null, kind = 'cloud';
+let sky = null, grid = null, danger = null, route = null, kind = 'cloud';
 const center = () => { const c = map.getCenter(); return [c.lng, c.lat]; };
 const regional = () => map.getZoom() < REGIONAL;
+const skyHour = () => Math.max(0, sky.times.findLastIndex((t) => t <= picked()));
+/** Weather at the middle of the map: the finer grid inside the test area, the coarse one everywhere else. */
+const atCenter = () => { const at = center(); return inArea(...at) ? { at, ...Wx.weatherAt(grid, +$('hour').value, ...at) } : sky && { at, ...Wx.weatherAt(sky, skyHour(), ...at) }; };
 const picked = () => grid?.times[+$('hour').value] ?? Date.now();
 
 // ---- trails, water, names and trees, loaded cell by cell as you move ----
@@ -122,26 +124,25 @@ function readout() {
   const g = grid, i = +$('hour').value;
   if (!g) return;
   $('when').textContent = new Date(g.times[i]).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' });
-  const w = Wx.weatherAt(g, i, ...center());
-  const text = { cloud: `${Wx.isClear(w.cloud) ? 'Clear' : 'Cloudy'} · ${Math.round(w.cloud)}% cloud`, snow: `${w.snow24 < 1 ? w.snow24.toFixed(1) : Math.round(w.snow24)} in snow in 24 h`, wind: `${Wx.compass(w.dir)} ${Math.round(w.wind)}, gusts ${Math.round(w.gust)} mph` }[kind ?? 'cloud'];
-  $('wx-now').textContent = regional() ? (sky?.sample || g.sample ? 'SAMPLE clouds, not real' : 'Forecast here ›') : here ? `${g.sample ? 'SAMPLE · ' : ''}${text} ›` : 'Forecast here ›';
+  const w = atCenter(), text = w && { cloud: `${Wx.isClear(w.cloud) ? 'Clear' : 'Cloudy'} · ${Math.round(w.cloud)}% cloud`, snow: `${w.snow24 < 1 ? w.snow24.toFixed(1) : Math.round(w.snow24)} in snow in 24 h`, wind: `${Wx.compass(w.dir)} ${Math.round(w.wind)}, gusts ${Math.round(w.gust)} mph` }[kind ?? 'cloud'];
+  $('wx-now').textContent = regional() ? (sky?.sample || g.sample ? 'SAMPLE clouds, not real' : 'Forecast here ›') : w ? `${g.sample || sky?.sample ? 'SAMPLE · ' : ''}${text} ›` : 'Forecast here ›';
 }
 function showWeather() {
   if (!grid) return;
   readout();
   showSky();
-  const patch = kind === 'snow' || kind === 'wind';
+  const patch = !!sky && (kind === 'snow' || kind === 'wind');
   map.setLayoutProperty('weather', 'visibility', patch ? 'visible' : 'none');
   for (const [id] of WIND) map.setLayoutProperty(id, 'visibility', kind === 'wind' ? 'visible' : 'none');
   if (patch) {
-    Wx.drawLayer(wxCanvas, grid, kind, +$('hour').value);
+    Wx.drawLayer(wxCanvas, kind, sky, skyHour(), grid, +$('hour').value);
     const src = map.getSource('weather');
     src.play(); src.pause(); // uploads the canvas once, without redrawing every frame
   }
   showWind();
   map.triggerRepaint();
 }
-const showWind = () => { if (grid && kind === 'wind') map.getSource('wind').setData(Wx.windArrows(grid, +$('hour').value, here ? center() : null)); };
+const showWind = () => { if (grid && kind === 'wind') map.getSource('wind').setData(Wx.windArrows(grid, +$('hour').value, sky, sky && skyHour(), atCenter())); };
 /** Clouds are for choosing an area, so they show only when zoomed out. */
 function showSky() {
   const far = regional(), on = kind === 'cloud' && far;
@@ -149,7 +150,7 @@ function showSky() {
   $('sky-legend').hidden = !on;
   for (const o of document.querySelectorAll('[data-wx]')) o.setAttribute('aria-pressed', o.dataset.wx === kind && (kind !== 'cloud' || far));
   if (!sky) return;
-  const h = Math.max(0, sky.times.findLastIndex((t) => t <= picked()));
+  const h = skyHour();
   map.setLayoutProperty('sky', 'visibility', kind === 'cloud' ? 'visible' : 'none');
   map.getSource('areas').setData(areasWith(on ? Wx.skyAt(sky, h) : []));
   if (!on) return;
@@ -157,10 +158,8 @@ function showSky() {
   const src = map.getSource('sky');
   src.play(); src.pause();
 }
-let skyJob = null;
-function loadSky() {
-  skyJob ??= Wx.loadSky(MAP_BOUNDS, REGIONS.map(middle)).then(async (s) => { await loaded; sky = s; showWeather(); });
-}
+const wideWeather = Wx.loadSky(MAP_BOUNDS, REGIONS.map(middle));
+wideWeather.then(async (s) => { await loaded; sky = s; showWeather(); });
 const goRegional = () => map.fitBounds(ALL_VIEW, { duration: 0, padding: { top: 130, bottom: 40, left: 58, right: 58 } });
 const weather = Wx.loadGrid(AREA);
 async function startWeather() {
@@ -209,8 +208,6 @@ const goTo = (r) => map.fitBounds(r.view, { duration: 0 });
 pick.onchange = () => { const r = REGIONS.find((x) => x.id === pick.value); if (r) goTo(r); else if (pick.value === 'all') { kind = 'cloud'; goRegional(); } };
 function arrive() {
   const far = regional(), r = (!far && regionAt(...center())) || null;
-  if (far) loadSky();
-  here = inArea(...center());
   if (r) try { localStorage.setItem('area', r.id); } catch { /* not remembered */ }
   showGround();
   pick.value = far ? 'all' : r?.id ?? '';
@@ -256,7 +253,7 @@ async function attach(r) {
     r.bands = BANDS_FT[r.zone.id] ?? r.bands;
     if (!sample) r.product = await Av.loadProduct(r.zone.center, r.zone.id);
   })];
-  if (inArea(m.lon, m.lat)) jobs.push(weather.then((g) => { r.grid = g; }));
+  jobs.push((inArea(m.lon, m.lat) ? weather : wideWeather).then((g) => { r.grid = g; }));
   for (const x of await Promise.allSettled(jobs)) if (x.reason) console.warn('Line data:', x.reason);
 }
 function showFlags() {
@@ -310,7 +307,7 @@ async function computeRoute() {
     const over = r.samples.filter((p) => p.above).length * r.spacing, known = pins.every((p) => inArea(p.getLngLat().lng, p.getLngLat().lat));
     const s = r.stats, mi = (m) => (m / 1609.344).toFixed(1), ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
     say(`${mi(s.distance)} mi · ${ft(s.gain).toLocaleString()} ft up · about ${Math.floor(min / 60)} h ${min % 60} min`,
-      `${known ? `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.` : 'No trail or tree data outside the dashed line.'} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.`,
+      `${known ? `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.` : 'No trail or tree data this far out.'} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.`,
       [over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`].filter(Boolean).join('. '));
   } catch (e) {
     console.warn(e);

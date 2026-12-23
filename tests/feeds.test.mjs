@@ -88,7 +88,7 @@ test('24 hour snow is the sum of the last 24 hours', () => {
 test('wind arrows thin out evenly', () => {
   const geo = Wx.areaGrid(AREA), row = geo.points.map(() => 10);
   const ranks = Wx.windArrows({ geo, v: { dir: [row], gust: [row] } }, 0).features.map((f) => f.properties.rank);
-  assert.deepEqual([0, 1, 2].map((k) => ranks.filter((r) => r <= k).length), [15, 63, 247]);
+  assert.deepEqual([0, 1, 2, 3].map((k) => ranks.filter((r) => r <= k).length), [3, 15, 63, 247]);
 });
 test('temperature falls with height; wind direction averages across north', () => {
   const j = Wx.sampleGrid(geo, now);
@@ -129,14 +129,11 @@ test('a model that stops early is left out of later days', () => {
 test('regional sky: one request for the grid and the three areas, one clear-or-cloudy rule', () => {
   const places = REGIONS.map(middle), geo = Wx.skyGrid(MAP_BOUNDS, places), q = new URL(Wx.gridUrl(geo)).searchParams;
   assert.equal(q.get('latitude').split(',').length, 113);
-  assert.equal(q.get('hourly'), 'cloud_cover,precipitation');
-  assert.equal(q.get('past_days'), '0');
+  assert.equal(q.get('past_days'), '1');
   const j = Wx.sampleGrid(geo, now);
   const set = (i, cloud, rain) => { j[i].hourly.cloud_cover.fill(cloud); j[i].hourly.precipitation.fill(rain); };
   set(110, 95, 0.05); set(111, 95, 0); set(112, 5, 0);
   const g = Wx.parseGrid(j, geo);
-  assert.equal(g.first, 0);
-  assert.equal(g.times.length, 144);
   assert.deepEqual(Wx.skyAt(g, 90), ['Stormy', 'Cloudy', 'Clear']);
   assert.deepEqual([49, 50].map(Wx.isClear), [true, false]);
 });

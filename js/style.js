@@ -11,7 +11,7 @@ const round = { 'line-join': 'round', 'line-cap': 'round' };
 
 // Wind arrows stay about 100 px or more apart: every fourth forecast point far out, then every other, then all.
 // Zoomed in, the points are further apart than the screen, so one arrow at the middle of the map stands in.
-export const WIND = [['wind-0', 0, 0, DETAIL], ['wind-1', 7.1, 1, DETAIL], ['wind-2', 8.1, 2, DETAIL], ['wind-here', DETAIL, 3, 24]];
+export const WIND = [['wind-0', 0, 0, DETAIL], ['wind-1', 6.1, 1, DETAIL], ['wind-2', 7.1, 2, DETAIL], ['wind-3', 8.1, 3, DETAIL], ['wind-here', DETAIL, 4, 24]];
 const windArrow = ([id, minzoom, rank, maxzoom]) => ({ id, type: 'symbol', source: 'wind', minzoom, maxzoom, filter: ['==', ['get', 'rank'], rank],
   layout: { visibility: 'none', 'icon-image': 'wind', 'icon-rotate': ['get', 'to'], 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map',
     'text-field': ['concat', ['get', 'gust'], ' mph'], 'text-font': FONT, 'text-size': 11, 'text-offset': [0, 1.7], 'text-allow-overlap': true },
@@ -45,7 +45,8 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#2f3134' } },
       { id: 'glacier', type: 'fill', source: 'water', minzoom: DETAIL, filter: kind('glacier'), paint: { 'fill-color': '#5d6a75', 'fill-opacity': 0.6 } },
-      { id: 'over-glacier', type: 'fill', source: 'over', maxzoom: DETAIL, filter: kind('glacier'), paint: { 'fill-color': '#5d6a75', 'fill-opacity': 0.6 } },
+      { id: 'over-glacier', type: 'fill', source: 'over', maxzoom: DETAIL, filter: ['all', kind('glacier'), ['!', ['has', 'out']]], paint: { 'fill-color': '#5d6a75', 'fill-opacity': 0.6 } },
+      { id: 'out-glacier', type: 'fill', source: 'over', maxzoom: 12.5, filter: ['all', kind('glacier'), ['has', 'out']], paint: { 'fill-color': '#5d6a75', 'fill-opacity': 0.6 } },
       { id: 'relief', type: 'hillshade', source: 'dem', paint: {
         'hillshade-method': 'multidirectional', 'hillshade-exaggeration': 0.95,
         'hillshade-illumination-direction': [315, 270, 0, 45], 'hillshade-illumination-altitude': [40, 35, 35, 35],
@@ -53,14 +54,19 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
         'hillshade-highlight-color': ['#c4c8cd', '#4a4e52', '#4a4e52', '#2c2f32'] } },
       // The forest tint is added here once the tree data has loaded.
       { id: 'water', type: 'fill', source: 'water', minzoom: DETAIL, filter: kind('water'), paint: { 'fill-color': '#1d3a4d' } },
-      { id: 'over-water', type: 'fill', source: 'over', maxzoom: DETAIL, filter: kind('water'), paint: { 'fill-color': '#1d3a4d' } },
-      { id: 'over-river', type: 'line', source: 'over', maxzoom: DETAIL, minzoom: 7.5, filter: kind('river'), paint: { 'line-color': '#6fb8e0', 'line-width': 0.8 } },
-      { id: 'over-rail', type: 'line', source: 'over', maxzoom: DETAIL, minzoom: 8, filter: kind('rail'), paint: { 'line-color': '#9aa7b4', 'line-width': 1, 'line-dasharray': [6, 2] } },
-      { id: 'over-highway-case', type: 'line', source: 'over', maxzoom: DETAIL, filter: kind('highway'), layout: round, paint: { 'line-color': '#0b1016', 'line-width': 3 } },
-      { id: 'over-highway', type: 'line', source: 'over', maxzoom: DETAIL, filter: kind('highway'), layout: round, paint: { 'line-color': '#fff', 'line-width': zoom(6, 0.8, 10, 1.6) } },
+      { id: 'over-water', type: 'fill', source: 'over', maxzoom: DETAIL, filter: ['all', kind('water'), ['!', ['has', 'out']]], paint: { 'fill-color': '#1d3a4d' } },
+      { id: 'out-water', type: 'fill', source: 'over', maxzoom: 12.5, filter: ['all', kind('water'), ['has', 'out']], paint: { 'fill-color': '#1d3a4d' } },
+      { id: 'over-river', type: 'line', source: 'over', maxzoom: DETAIL, minzoom: 7.5, filter: ['all', kind('river'), ['!', ['has', 'out']]], paint: { 'line-color': '#6fb8e0', 'line-width': 0.8 } },
+      { id: 'out-river', type: 'line', source: 'over', maxzoom: 12.5, minzoom: 7.5, filter: ['all', kind('river'), ['has', 'out']], paint: { 'line-color': '#6fb8e0', 'line-width': 0.8 } },
+      { id: 'over-rail', type: 'line', source: 'over', maxzoom: DETAIL, minzoom: 8, filter: ['all', kind('rail'), ['!', ['has', 'out']]], paint: { 'line-color': '#9aa7b4', 'line-width': 1, 'line-dasharray': [6, 2] } },
+      { id: 'out-rail', type: 'line', source: 'over', maxzoom: 12.5, minzoom: 8, filter: ['all', kind('rail'), ['has', 'out']], paint: { 'line-color': '#9aa7b4', 'line-width': 1, 'line-dasharray': [6, 2] } },
+      { id: 'over-highway-case', type: 'line', source: 'over', maxzoom: DETAIL, filter: ['all', kind('highway'), ['!', ['has', 'out']]], layout: round, paint: { 'line-color': '#0b1016', 'line-width': 3 } },
+      { id: 'out-highway-case', type: 'line', source: 'over', maxzoom: 12.5, filter: ['all', kind('highway'), ['has', 'out']], layout: round, paint: { 'line-color': '#0b1016', 'line-width': 3 } },
+      { id: 'over-highway', type: 'line', source: 'over', maxzoom: DETAIL, filter: ['all', kind('highway'), ['!', ['has', 'out']]], layout: round, paint: { 'line-color': '#fff', 'line-width': zoom(6, 0.8, 10, 1.6) } },
+      { id: 'out-highway', type: 'line', source: 'over', maxzoom: 12.5, filter: ['all', kind('highway'), ['has', 'out']], layout: round, paint: { 'line-color': '#fff', 'line-width': zoom(6, 0.8, 10, 1.6) } },
       { id: 'weather', type: 'raster', source: 'weather', paint: { 'raster-fade-duration': 0 } },
       { id: 'sky', type: 'raster', source: 'sky', maxzoom: REGIONAL, layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(REGIONAL - 0.6, 1, REGIONAL, 0) } },
-      { id: 'over-coast', type: 'line', source: 'over', maxzoom: REGIONAL, filter: kind('water'), paint: { 'line-color': '#0b1016', 'line-width': 0.9, 'line-opacity': 0.55 } }, // stays readable on cloud
+      { id: 'over-coast', type: 'line', source: 'over', maxzoom: REGIONAL, filter: kind('coast'), paint: { 'line-color': '#0b1016', 'line-width': 0.9, 'line-opacity': 0.55 } }, // stays readable on cloud
       { id: 'slope', type: 'raster', source: 'slope', paint: { 'raster-opacity': 0.5, 'raster-resampling': 'nearest', 'raster-fade-duration': 0 } },
       { id: 'contour', type: 'line', source: 'contours', 'source-layer': 'contours', filter: ['==', ['get', 'level'], 0],
         paint: { 'line-color': '#e6ebf0', 'line-width': 0.6, 'line-opacity': zoom(11, 0.24, 13, 0.36, 15, 0.45) } },
@@ -74,7 +80,6 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       { id: 'road', type: 'line', source: 'roads', filter: kind('road'), layout: round, minzoom: 11.5, paint: { 'line-color': '#c9d1d9', 'line-width': zoom(12, 0.8, 15, 2.4) } },
       { id: 'highway-case', type: 'line', source: 'roads', minzoom: DETAIL, filter: kind('highway'), layout: round, paint: { 'line-color': '#0b1016', 'line-width': zoom(11, 3.5, 15, 8) } },
       { id: 'highway', type: 'line', source: 'roads', minzoom: DETAIL, filter: kind('highway'), layout: round, paint: { 'line-color': '#fff', 'line-width': zoom(11, 1.8, 15, 4.5) } },
-      { id: 'area-line', type: 'line', source: 'areas', filter: ['has', 'outline'], maxzoom: 11.5, paint: { 'line-color': '#8fd3ff', 'line-width': 1.2, 'line-opacity': 0.7, 'line-dasharray': [4, 3] } },
       { id: 'flag-problem', type: 'line', source: 'flags', filter: kind('problem'), layout: round, paint: { 'line-color': '#f7941e', 'line-width': 19, 'line-opacity': 0.75 } },
       { id: 'flag-above', type: 'line', source: 'flags', filter: kind('above'), layout: { 'line-join': 'round' }, paint: { 'line-color': '#ffd166', 'line-width': 14, 'line-dasharray': [0.35, 0.35] } },
       { id: 'route-case', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#0b1016', 'line-width': 9 } },

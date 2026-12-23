@@ -1,5 +1,7 @@
-# Trails, roads, water, ice and names per zoom-10 cell, plus one light overview of the whole area for when you are zoomed out.
-# usage: mkbase.py <scratch> <repo>    Needs the Overture .pkl files and gnis.txt in <scratch>.
+# Trails, roads, water, ice and names per zoom-10 cell, plus one light overview of the whole
+# map for when you are zoomed out. Outside the test area that overview (tagged `out`) is all there is.
+# usage: mkbase.py <scratch> <repo>    Needs the Overture .pkl files and gnis.txt in <scratch>,
+# and the water, land and segment files for WIDE in <scratch>/../wide.
 import pickle, json, sys, csv, os, shutil, collections, mercantile
 from shapely import from_wkb, make_valid, STRtree
 from shapely.ops import unary_union
@@ -69,13 +71,23 @@ for x, y in CELLS:
     for i in sorted(tree.query(clip)):
         k, g, p = ITEMS[i]; out[k] += feats(g, p, clip, .00003, 5)
     s = dump(out); open(f'{OUT}/{x}-{y}.json', 'w').write(s); sizes[x, y] = len(s.encode())
-# The sea comes in square blocks: join them so no seams show.
-sea = unary_union([g.buffer(.0002) for _, g, p in ITEMS if p.get('sea')])
+WIDE = box(-152.6, 58.8, -142.4, 63.7); S += '/../wide'; far = []
+def big(k, g): return 'Polygon' in g.geom_type and g.area > (.0004 if k == 'water' else .001)
+B, INNER = WIDE, B
+for n, st, c, g, r in load('segment'):
+    if KIND.get(c) in ('highway', 'rail'): far.append((KIND[c], g))
+sea = []
+for n, st, c, g, r in load('water'):
+    if c == 'ocean': sea.append(g.buffer(.0002))     # comes in square blocks: join them so no seams show
+    elif c == 'river' and 'Line' in g.geom_type and g.length > .15: far.append(('river', g))
+    elif st != 'physical' and big('water', g): far.append(('water', g))
+far += [('glacier', g) for n, st, c, g, r in load('land') if c == 'glacier' and big('glacier', g)] + [('water', unary_union(sea))]
 over = []
-for k, g, p in [('water', sea, {'kind': 'water'})] + [i for i in ITEMS if not i[2].get('sea')]:
-    if p['kind'] in ('highway', 'rail') or (p['kind'] in ('water', 'glacier') and g.area > (.0002 if p['kind'] == 'water' else .0006)) or (p['kind'] == 'river' and 'Line' in g.geom_type and g.length > .15):
-        if 'Polygon' in g.geom_type:                # drop islands and scraps too small to see
-            g = MultiPolygon([Polygon(q.exterior, [h for h in q.interiors if Polygon(h).area > .0002]) for q in getattr(g, 'geoms', [g]) if q.area > .0001]).buffer(0)
-        over += feats(g, {'kind': p['kind']}, B, .0015, 3)
+for k, g in far:
+    if 'Polygon' in g.geom_type:                    # drop islands and scraps too small to see
+        g = MultiPolygon([Polygon(q.exterior, [h for h in q.interiors if Polygon(h).area > .0003]) for q in getattr(g, 'geoms', [g]) if q.area > .0002]).buffer(0)
+    if k == 'water': over += feats(g.boundary, {'kind': 'coast'}, WIDE.buffer(-.01), .0015, 3)   # whole shoreline, not cut at the test area
+    over += feats(g, {'kind': k}, INNER, .0015, 3) if g.intersects(INNER) else []
+    over += feats(g.intersection(WIDE).difference(INNER), {'kind': k, 'out': 1}, WIDE, .0018, 3) if not INNER.contains(g) else []
 s = dump(dict(type='FeatureCollection', features=over)); open(f'{OUT}/overview.json', 'w').write(s)
 print('ground', len(sizes), 'cells', round(sum(sizes.values()) / 1e6, 1), 'MB, largest', max(sizes.values()) // 1024, 'KB', max(sizes, key=sizes.get), '; overview', len(s) // 1024, 'KB', collections.Counter(p['kind'] for _, _, p in ITEMS))

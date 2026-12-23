@@ -33,7 +33,6 @@ async function open({ endsIn = 20, ack = true, intro = false, storm = false, wai
       const lumps = 30 * Math.sin(lo * 4.1 + la * 2) * Math.cos(la * 5.3 - lo), late = Math.max(0, Math.min(100, 85 * west + 12 + lumps)), snow = Math.max(0, wet * (0.75 + lumps / 40));
       return { cloud_cover: time.map((_, k) => (k < k0 ? 90 : late)), precipitation: time.map((_, k) => (k < k0 ? 0 : snow)) };
     };
-    if (q.get('hourly') === 'cloud_cover,precipitation') return r.fulfill({ headers: cors, json: lats.map((la, i) => ({ elevation: 0, hourly: { time, ...sky(la, lons[i]) } })) });
     const value = { precipitation: 0, cloud_cover: 40, snowfall: 0.1, temperature_2m: 20, wind_speed_10m: 15, wind_gusts_10m: 30, wind_direction_10m: 90 };
     const hourly = { time };
     for (const v of q.get('hourly').split(',')) for (const [k, m] of (models ?? ['']).entries()) hourly[models ? `${v}_${m}` : v] = time.map((_, i) => (m.startsWith('ncep') && i > 70 ? null : value[v] * (1 + k * 0.3)));
@@ -103,10 +102,10 @@ const scenarios = {
     assert.match(await p.textContent('#wx-now'), /^E 15, gusts 30 mph/);
     await settle(p); await shot(p, 'wind');
     const zoomTo = (z) => p.evaluate((zoom) => window.__map.jumpTo({ center: [-149.2, 60.79], zoom }), z);
-    for (const z of [11, 9.2, 8.2, 7.2, 6.2]) { // at every zoom: some arrows, never cramped
+    for (const z of [11, 9.2, 8.2, 7.2, 6.2, 5.5]) { // at every zoom: some arrows, never cramped
       await zoomTo(z); await settle(p); await shot(p, `wind-z${z}`);
       const [n, gap] = await p.evaluate(() => {
-        const q = window.__map.queryRenderedFeatures({ layers: ['wind-0', 'wind-1', 'wind-2', 'wind-here'] }).map((f) => window.__map.project(f.geometry.coordinates));
+        const q = window.__map.queryRenderedFeatures({ layers: ['wind-0', 'wind-1', 'wind-2', 'wind-3', 'wind-here'] }).map((f) => window.__map.project(f.geometry.coordinates));
         const u = q.filter((a, i) => q.findIndex((b) => Math.hypot(a.x - b.x, a.y - b.y) < 3) === i);
         return [u.length, Math.min(...u.flatMap((a, i) => u.slice(i + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y))))];
       });
@@ -183,12 +182,23 @@ const scenarios = {
     assert.equal(await p.locator('#coach').count(), 0);
     return p;
   },
+  async everywhere() { // snow, wind and the forecast work right across the map, not only in the test area
+    const p = await open();
+    const look = () => p.evaluate(async () => { const m = window.__map, c = document.createElement('canvas'), g = c.getContext('2d'); await new Promise((ok) => { m.once('render', () => { c.width = m.getCanvas().width; c.height = m.getCanvas().height; g.drawImage(m.getCanvas(), 0, 0); ok(); }); m.triggerRepaint(); });
+      return [[60, 200], [330, 200], [60, 560], [330, 560], [195, 380]].map(([x, y]) => { const d = g.getImageData(x - 15, y - 15, 30, 30).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i + 2] - d[i]; return Math.round(s / (d.length / 4)); }); });
+    await p.evaluate(() => window.__map.jumpTo({ center: [-147.5, 61.25], zoom: 5.5 }));
+    for (const k of ['snow', 'wind']) { await p.click(`[data-wx=${k}]`); await settle(p); const tint = await look(); console.log(k, 'blue tint in the corners and middle:', tint.join(' ')); assert.ok(Math.min(...tint) > 12); await shot(p, `all-${k}`); }
+    await p.evaluate(() => window.__map.jumpTo({ center: [-151.3, 62.6], zoom: 11 })); // far outside the test area
+    await settle(p); await shot(p, 'far');
+    assert.match(await p.textContent('#wx-now'), /^E 15, gusts 30 mph/);
+    return p;
+  },
   async between() { // ground between the passes: trails, names, trees and weather, with no boxes
     const p = await open();
     await p.evaluate(() => window.__map.jumpTo({ center: [-149.02, 61.33], zoom: 11.3 })); // Eagle River and the Knik side
     await p.waitForTimeout(2500); await settle(p); await shot(p, 'between');
-    const n = await p.evaluate(() => ['creek', 'peak-name', 'area-line'].map((l) => window.__map.queryRenderedFeatures({ layers: [l] }).length));
-    assert.ok(n[0] > 5 && n[1] > 2 && n[2] === 0, n.join());
+    const n = await p.evaluate(() => ['creek', 'peak-name'].map((l) => window.__map.queryRenderedFeatures({ layers: [l] }).length));
+    assert.ok(n[0] > 5 && n[1] > 2, n.join());
     assert.match(await p.textContent('#wx-now'), /^Clear · 40% cloud/);
     for (let i = 0; i < 16; i++) { await p.evaluate((k) => window.__map.jumpTo({ center: [-149.4 + k * 0.26, 61.2], zoom: 11 }), i); await p.waitForTimeout(250); } // old cells are let go
     await p.waitForTimeout(1500); await settle(p); await shot(p, 'between-east');
@@ -204,7 +214,7 @@ const scenarios = {
   },
   async offline() {
     const p = await open({ fail: true });
-    assert.match(await p.textContent('#danger'), /^SAMPLE, not a forecast/);
+    await p.waitForFunction(() => /^SAMPLE, not a forecast/.test(document.querySelector('#danger').textContent));
     assert.match(await p.textContent('#wx-now'), /^SAMPLE/);
     await p.click('[data-wx=cloud]');
     await p.waitForFunction(() => /^SAMPLE/.test(document.querySelector('#wx-now').textContent));

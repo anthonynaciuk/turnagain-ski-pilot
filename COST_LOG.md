@@ -70,7 +70,11 @@ About 74,000 output tokens and $4.60, including docs and push (last few minutes 
 
 A phone downloads only the tiles it shows: about 4 MB of this for the first Turnagain screen.
 
-**All five rounds: about 300,000 output tokens, 1 hour 50 minutes, $19.30.**
+## Round 6: snow and wind across the whole map, no outlines (23 December 2026 UTC)
+
+About 14,000 output tokens, $0.80 and 9 minutes, including docs and push (last minute estimated). Map data: about 2 MB more (main roads, rivers, coast and ice for the whole map). Outside services: $0.
+
+**All six rounds: about 314,000 output tokens, 2 hours, $20.10.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.
