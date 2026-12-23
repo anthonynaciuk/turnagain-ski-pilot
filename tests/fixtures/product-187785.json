@@ -1,0 +1,22 @@
+{
+ "id": 187785,
+ "published_time": "2026-12-21T16:00:00+00:00",
+ "expires_time": "2026-12-25T16:00:00+00:00",
+ "product_type": "summary",
+ "status": "published",
+ "danger": [],
+ "forecast_zone": [
+  {
+   "id": 2152,
+   "name": "Hatcher Pass",
+   "url": "https://hpavalanche.org/forecast/#/hatcher-pass/",
+   "state": "AK",
+   "zone_id": "hatcher-pass",
+   "config": null
+  }
+ ],
+ "author": "Test",
+ "bottom_line": "<p>Shortened &amp; <strong>test</strong> text.</p>",
+ "hazard_discussion": null,
+ "forecast_avalanche_problems": []
+}

@@ -1,10 +1,10 @@
-# Turnagain Ski Pilot
+# Alaska Ski Touring Pilot
 
-A phone-first map for ski touring at Turnagain Pass, Alaska. It is a pilot (about 5% of a full route finder) built to measure build cost. Static files only: no backend, no keys, no paid services, no build step.
+A phone-first ski touring planner for Turnagain Pass, Hatcher Pass and Thompson Pass, Alaska. It started as a pilot to measure build cost. Static files only: no backend, no keys, no paid services, no build step.
 
 ![Screenshots](docs/screenshot.png)
 
-**Planning aid only.** The track finder reads slope angle, trees, trails, roads and creeks. It does not know about snowpack, runouts, cornices, open water or slopes above you. It will happily route up a flat valley floor under big avalanche paths. Read the full forecast and make your own call.
+**Planning aid only.** The track finder reads slope angle, trees, trails, roads and creeks. It does not know about snowpack, cornices or open water. It **warns** about avalanche slopes above the line but does **not** route around them. Read the full forecast and make your own call.
 
 ## What it does
 
@@ -15,8 +15,14 @@ A phone-first map for ski touring at Turnagain Pass, Alaska. It is a pilot (abou
 | Creeks, lakes, glaciers, roads, trails, parking, restrooms, camps, names | OpenStreetMap data (via Overture Maps) and USGS names, stored in `data/` |
 | Forest tint | Meta/WRI 1 m canopy height, reduced to the share of each 9 m cell under trees 3 m or taller |
 | Slope angle, 27° to 50°+ | Computed in the browser from AWS Terrain Tiles at about 9 m per pixel. Zoomed out, each pixel shows the steepest ground it covers |
-| Avalanche danger | avalanche.org feed for the zone containing Turnagain Pass. Expired, undated or missing ratings are marked not current |
-| Clouds, 6 days | Open-Meteo, hourly, 25 points, answer kept for one hour |
+| Three areas, one map | Relief, contours and slope angle scroll across all of it. Trails, names, trees and weather exist only inside the three marked areas and load when you go there |
+| Avalanche forecast | avalanche.org feed for the zone under the map: danger by elevation, problems by aspect and elevation, bottom line, next-day outlook. Expired, undated or missing ratings are marked. Observations are a link to each center |
+| Clouds, new snow, wind, 6 days | Open-Meteo, hourly, 25 points per area, kept for one hour |
+| Point forecast | ECMWF, GFS, ICON, GEM and RRFS side by side, with agree / mixed / split |
+| Line check | Danger, forecast problems the line crosses, terrain flags and weather at the time on the slider |
+| Terrain flags | Avalanche slopes above, steep drop below, narrow ridge, glacier. From elevation and the map only |
+| Trip timeline | Counts back from dark: leave home, start, turn around, back at the car |
+| Safety notes | Survival, avalanche and glacier, each acknowledged before first use |
 | Up-track | Tap start, tap end. Roads and trails cost about half of open ground, thick trees up to four times as much. Climbing, losing height, sidehilling and creek beds all cost extra. Cost rises steeply above 25°. Ground of 45° or more is blocked, except on mapped trails and within about 40 m of your two points |
 
 If a feed cannot be reached, the app shows invented data labelled **SAMPLE**.
@@ -33,24 +39,28 @@ If a feed cannot be reached, the app shows invented data labelled **SAMPLE**.
 
 End points were picked from the elevation data, because the open data has no points for Sunburst, Magnum or Eddies. No one has checked these lines on snow.
 
-## Test status (22 December 2026)
+Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where they exist: Hatch Peak 1.0 mi, Marmot 1.4 mi, Gold Mint valley 7.4 mi, Girls Mountain 4.3 mi.
 
-- 20 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
-- avalanche.org: **tested live** in the browser.
-- Open-Meteo: a real answer was fetched, then replayed through the app in a browser. A **direct live fetch from the browser is not yet confirmed**: the shared cloud address used for building had hit the free daily limit. If clouds say SAMPLE on your phone, that fetch is failing.
-- The first version was tried on a real Android phone. **This version has only been checked in desktop Chromium emulating one.**
-- Peak heights in the elevation data are within 16 m of published heights at the three peaks checked.
+## Test status (23 December 2026 UTC)
+
+- 41 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
+- avalanche.org: **tested live** in the browser for all three areas.
+- Open-Meteo: the new snow, wind and five-model requests are **untested live**. The shared address used for building was over the free daily limit, so they were tested with made-up answers in the documented format. If weather says SAMPLE on your phone, that fetch is failing.
+- This version has only been checked in desktop Chromium emulating a phone.
 
 ## Known limits
 
+- **Hatcher Pass** publishes a conditions summary with no danger rating, so the app shows "No danger rating". **Thompson Pass** uses the Valdez center's Intermountain zone, which is not forecast every day.
+- **Thompson Pass has only two named trails** in OpenStreetMap. Elsewhere the router finds its own way.
+- "Slopes above" is a screen: 30° to 60° ground facing the line, 20° or more up from it, within about a mile. It is not a runout model and can miss or over-call.
+- **Elevation fixes.** The AWS tiles have false cliffs, mostly north of Hatcher Pass. 38 tiles inside the three areas are replaced with USGS data (`tools/data/mkdem.py`). Outside the three areas nothing was checked, so slope colors there can be wrong.
+- Not built: saved lines and offline maps.
 - **Trails are only as good as OpenStreetMap.** Mapped here: Tincan, Center Ridge, Blue Diamond, Johnson Pass and the Turnagain Pass Trail (which serves Eddie's). No ski trail is mapped up Sunburst, Magnum, Cornbiscuit, Pastoral or Seattle Ridge, so the router finds its own way there. Some creeks are drawn coarsely.
 - Tree cover comes from satellite estimates. It can miss alders and brush under snow.
 - The elevation data has a few small ring-shaped flaws near Eddie's that show as false steep spots.
-
-- The feed gives one danger rating for the day, not ratings by elevation band.
 - Clouds come from a coarse weather model. Expect valley-scale trends, not individual ridges.
 - The red line is a corridor. It does not draw switchbacks. Time uses the Munter method (4 units an hour) with no breaks or trail-breaking.
-- Local names such as Sunburst, Magnum, Cornbiscuit, Eddies and Seattle Ridge are missing: the open data used has no points for them. Add them to `data/places.geojson`.
+- Local names such as Sunburst, Magnum, Cornbiscuit, Eddies and Seattle Ridge are missing: the open data used has no points for them. Add them to `data/turnagain/places.geojson`.
 - Straight-line distance is capped at 7.5 miles. There is no offline mode.
 
 ## Run it locally
@@ -75,4 +85,4 @@ On Android, open the address in Chrome, then menu, **Add to Home screen**.
 
 ## Data credits
 
-Elevation: AWS Terrain Tiles (USGS 3DEP and others). Roads, trails and most peaks: © OpenStreetMap contributors (ODbL) through Overture Maps. Tincan Peak height: USGS GNIS. Danger: avalanche.org and the Chugach National Forest Avalanche Center. Trees: Meta and World Resources Institute canopy height (CC BY 4.0). Contours: maplibre-contour (BSD-3-Clause). Weather: Open-Meteo (CC BY 4.0, free tier is non-commercial). MapLibre GL JS: BSD-3-Clause.
+Elevation: AWS Terrain Tiles (USGS 3DEP and others). Roads, trails and most peaks: © OpenStreetMap contributors (ODbL) through Overture Maps. Tincan Peak height: USGS GNIS. Danger: avalanche.org with the Chugach, Hatcher Pass and Valdez avalanche centers. Trees: Meta and World Resources Institute canopy height (CC BY 4.0). Contours: maplibre-contour (BSD-3-Clause). Weather: Open-Meteo (CC BY 4.0, free tier is non-commercial). MapLibre GL JS: BSD-3-Clause.

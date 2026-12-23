@@ -1,6 +1,5 @@
 // The base map: relief, forest, contours, water, roads, trails, symbols and names.
 import { SLOPE_CLASSES, BASE_Z } from './terrain.js';
-import { CLOUD_CORNERS } from './weather.js';
 
 const FONT = ['Roboto', 'Inter', 'sans-serif'];
 const HALO = { 'text-color': '#fff', 'text-halo-color': '#0b1016', 'text-halo-width': 1.8 };
@@ -16,18 +15,21 @@ const text = (id, source, filter, size, paint = HALO, layout = {}, more = {}) =>
 const lineName = (id, source, filter, minzoom, paint) => text(id, source, filter, zoom(12, 10.5, 15, 13), paint,
   { 'text-field': ['get', 'name'], 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-letter-spacing': 0.04 }, { minzoom });
 
-export function buildStyle({ bounds, demUrl, contourUrl, cloudCanvas, empty }) {
+export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, areas, empty }) {
   return {
     version: 8,
     sources: {
       dem: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14, bounds, tiles: [demUrl],
         attribution: 'Elevation: <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> (USGS 3DEP and others)' },
-      contours: { type: 'vector', tiles: [contourUrl], maxzoom: 15, bounds },
+      contours: { type: 'vector', tiles: [contourUrl], minzoom: 9, maxzoom: 15, bounds },
       slope: { type: 'raster', tileSize: 256, minzoom: 11, maxzoom: BASE_Z, tiles: ['slope://{z}/{x}/{y}'], bounds },
-      clouds: { type: 'canvas', canvas: cloudCanvas, coordinates: CLOUD_CORNERS, animate: false },
-      water: { type: 'geojson', data: 'data/water.geojson', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Overture Maps' },
-      roads: { type: 'geojson', data: 'data/roads.geojson' },
-      places: { type: 'geojson', data: 'data/places.geojson', attribution: 'Names: USGS. Trees: Meta/WRI' },
+      weather: { type: 'canvas', canvas: wxCanvas, coordinates: wxCorners, animate: false },
+      wind: { type: 'geojson', data: empty },
+      areas: { type: 'geojson', data: areas },
+      flags: { type: 'geojson', data: empty },
+      water: { type: 'geojson', data: empty, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Overture Maps' },
+      roads: { type: 'geojson', data: empty },
+      places: { type: 'geojson', data: empty, attribution: 'Names: USGS. Trees: Meta/WRI' },
       route: { type: 'geojson', data: empty }
     },
     layers: [
@@ -40,7 +42,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, cloudCanvas, empty }) {
         'hillshade-highlight-color': ['#c4c8cd', '#4a4e52', '#4a4e52', '#2c2f32'] } },
       // The forest tint is added here once the tree data has loaded.
       { id: 'water', type: 'fill', source: 'water', filter: kind('water'), paint: { 'fill-color': '#1d3a4d' } },
-      { id: 'clouds', type: 'raster', source: 'clouds', paint: { 'raster-fade-duration': 0 } },
+      { id: 'weather', type: 'raster', source: 'weather', paint: { 'raster-fade-duration': 0 } },
       { id: 'slope', type: 'raster', source: 'slope', paint: { 'raster-opacity': 0.5, 'raster-resampling': 'nearest', 'raster-fade-duration': 0 } },
       { id: 'contour', type: 'line', source: 'contours', 'source-layer': 'contours', filter: ['==', ['get', 'level'], 0],
         paint: { 'line-color': '#e6ebf0', 'line-width': 0.6, 'line-opacity': zoom(11, 0.24, 13, 0.36, 15, 0.45) } },
@@ -54,6 +56,9 @@ export function buildStyle({ bounds, demUrl, contourUrl, cloudCanvas, empty }) {
       { id: 'road', type: 'line', source: 'roads', filter: kind('road'), layout: round, minzoom: 11.5, paint: { 'line-color': '#c9d1d9', 'line-width': zoom(12, 0.8, 15, 2.4) } },
       { id: 'highway-case', type: 'line', source: 'roads', filter: kind('highway'), layout: round, paint: { 'line-color': '#0b1016', 'line-width': zoom(11, 3.5, 15, 8) } },
       { id: 'highway', type: 'line', source: 'roads', filter: kind('highway'), layout: round, paint: { 'line-color': '#fff', 'line-width': zoom(11, 1.8, 15, 4.5) } },
+      { id: 'area-line', type: 'line', source: 'areas', filter: ['==', ['geometry-type'], 'Polygon'], maxzoom: 11.5, paint: { 'line-color': '#8fd3ff', 'line-width': 1.2, 'line-opacity': 0.7, 'line-dasharray': [4, 3] } },
+      { id: 'flag-problem', type: 'line', source: 'flags', filter: kind('problem'), layout: round, paint: { 'line-color': '#f7941e', 'line-width': 19, 'line-opacity': 0.75 } },
+      { id: 'flag-above', type: 'line', source: 'flags', filter: kind('above'), layout: { 'line-join': 'round' }, paint: { 'line-color': '#ffd166', 'line-width': 14, 'line-dasharray': [0.35, 0.35] } },
       { id: 'route-case', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#0b1016', 'line-width': 9 } },
       { id: 'route-edge', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#fff', 'line-width': 6.5 } },
       { id: 'route', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#ff1f14', 'line-width': 4.5 } },
@@ -68,10 +73,14 @@ export function buildStyle({ bounds, demUrl, contourUrl, cloudCanvas, empty }) {
         layout: { 'icon-image': ['get', 'kind'], 'icon-size': zoom(11.5, 0.65, 14, 1), 'symbol-sort-key': ['get', 'rank'],
           'text-field': ['step', ['zoom'], '', 12.5, ['coalesce', ['get', 'label'], '']], 'text-font': FONT, 'text-size': 11,
           'text-optional': true, 'text-anchor': 'top', 'text-offset': [0, 0.9] }, paint: HALO },
+      { id: 'wind-arrow', type: 'symbol', source: 'wind', layout: { 'icon-image': 'wind', 'icon-rotate': ['get', 'to'], 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map',
+        'text-field': ['concat', ['get', 'gust'], ' mph'], 'text-font': FONT, 'text-size': 11, 'text-offset': [0, 1.7], 'text-allow-overlap': true }, paint: HALO },
       text('land-name', 'places', kind('land'), 11, { ...HALO, 'text-color': '#d5dce3' }, {}, { minzoom: 11.5 }),
       text('town-name', 'places', kind('town'), 13),
-      text('pass-name', 'places', kind('pass'), 13),
-      text('peak-name', 'places', kind('peak'), zoom(11, 11, 14, 13), HALO, { 'icon-image': 'peak', 'text-anchor': 'top', 'text-offset': [0, 0.5] })
+      text('pass-name', 'places', kind('pass'), 13, HALO, {}, { minzoom: 10 }),
+      { id: 'area-name', type: 'symbol', source: 'areas', filter: ['==', ['geometry-type'], 'Point'], maxzoom: 10,
+        layout: { 'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 15, 'text-allow-overlap': true }, paint: { ...HALO, 'text-color': '#8fd3ff' } },
+      text('peak-name', 'places', kind('peak'), zoom(11, 11, 14, 13), HALO, { 'icon-image': 'peak', 'text-anchor': 'top', 'text-offset': [0, 0.5] }, { minzoom: 10 })
     ]
   };
 }
@@ -95,6 +104,7 @@ export function addSymbols(map) {
   make('toilets', (x, s) => box(x, s, 'WC', 19));
   make('camp', (x, s) => { box(x, s, '', 1); x.beginPath(); x.moveTo(11, 32); x.lineTo(22, 12); x.lineTo(33, 32); x.closePath(); x.stroke(); });
   make('view', (x, s) => { box(x, s, '', 1); x.beginPath(); x.ellipse(22, 22, 12, 7, 0, 0, 7); x.stroke(); x.beginPath(); x.arc(22, 22, 2.5, 0, 7); x.stroke(); });
+  make('wind', (x) => { x.lineCap = 'round'; for (const [c, w] of [['#0b1016', 8], ['#fff', 3.5]]) { x.strokeStyle = c; x.lineWidth = w; x.beginPath(); x.moveTo(22, 38); x.lineTo(22, 7); x.moveTo(13, 16); x.lineTo(22, 7); x.lineTo(31, 16); x.stroke(); } });
   make('peak', (x) => { x.beginPath(); x.moveTo(22, 14); x.lineTo(31, 30); x.lineTo(13, 30); x.closePath(); x.fillStyle = '#fff'; x.strokeStyle = '#0b1016'; x.stroke(); x.fill(); });
 }
 

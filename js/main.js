@@ -1,21 +1,28 @@
 import * as maplibregl from '../vendor/maplibre-gl.mjs';
+import contour from '../vendor/maplibre-contour.mjs';
 import * as T from './terrain.js';
 import * as Wx from './weather.js';
-import contour from '../vendor/maplibre-contour.mjs';
+import * as Av from './avalanche.js';
 import * as Land from './landcover.js';
-import { loadDanger } from './avalanche.js';
+import * as Plan from './plan.js';
+import * as Sheets from './sheets.js';
+import './safety.js';
+import { $, el } from './dom.js';
+import { BANDS_FT, MAP_BOUNDS, REGIONS, regionAt } from './regions.js';
 import { addSymbols, buildStyle, fillLegend } from './style.js';
 
-const $ = (id) => document.getElementById(id);
-const BOUNDS = [[-149.48, 60.62], [-148.92, 60.95]];
-const VIEW = [[-149.27, 60.725], [-149.06, 60.83]];
 const empty = { type: 'FeatureCollection', features: [] };
+const box = ([w, s, e, n]) => [[[w, s], [e, s], [e, n], [w, n], [w, s]]];
+const areas = { type: 'FeatureCollection', features: REGIONS.flatMap((r) => [
+  { type: 'Feature', properties: { id: r.id }, geometry: { type: 'Polygon', coordinates: box(r.bounds) } },
+  { type: 'Feature', properties: { id: r.id, name: r.name }, geometry: { type: 'Point', coordinates: [(r.bounds[0] + r.bounds[2]) / 2, (r.bounds[1] + r.bounds[3]) / 2] } }]) };
+const remembered = () => { try { return localStorage.getItem('area'); } catch { return null; } };
+const first = REGIONS.find((r) => r.id === remembered()) ?? REGIONS[0];
 
 maplibregl.addProtocol('slope', T.slopeProtocol);
-const clouds = document.createElement('canvas');
-clouds.width = 96; clouds.height = 120;
-
-const dem = new contour.DemSource({ url: T.TILE_URL, encoding: 'terrarium', maxzoom: 14, worker: true, cacheSize: 120 });
+const wxCanvas = el('canvas', { width: 96, height: 120 });
+contour.workerUrl = T.fixedWorker(contour.workerUrl);
+const dem = new contour.DemSource({ url: T.TILE_URL, encoding: 'terrarium', maxzoom: 14, worker: true, cacheSize: 120, timeoutMs: 30000 });
 dem.setupMaplibre(maplibregl);
 const contourUrl = dem.contourProtocolUrl({
   multiplier: 3.28084, // feet; [thin, bold] by zoom
@@ -23,9 +30,9 @@ const contourUrl = dem.contourProtocolUrl({
 });
 
 const map = new maplibregl.Map({
-  container: 'map', bounds: VIEW, maxBounds: BOUNDS, minZoom: 10.5, maxZoom: 17,
+  container: 'map', bounds: first.view, maxBounds: MAP_BOUNDS, minZoom: 6.5, maxZoom: 17,
   dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
-  style: buildStyle({ bounds: BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, cloudCanvas: clouds, empty })
+  style: buildStyle({ bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: Wx.gridFor(first.bounds).corners, areas, empty })
 });
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
@@ -33,84 +40,152 @@ map.addControl(new maplibregl.ScaleControl({ unit: 'imperial' }), 'bottom-left')
 map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
 map.once('idle', () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
 map.on('error', (e) => console.warn('Map:', e.error?.message ?? e));
-
 fillLegend($('legend'));
 map.once('style.load', () => addSymbols(map));
-
-// ---- layer toggles ----
-const toggle = (btn, layer, also) => $(btn).addEventListener('click', () => {
-  const on = $(btn).getAttribute('aria-pressed') !== 'true';
-  $(btn).setAttribute('aria-pressed', on);
-  map.setLayoutProperty(layer, 'visibility', on ? 'visible' : 'none');
-  $(also).hidden = !on;
-});
-
-// ---- avalanche danger ----
-const day = (d) => d?.toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-loadDanger().then((d) => {
-  const pill = $('danger'), [dot, text] = pill.children;
-  let status = `${d.label} danger`;
-  if (d.sample) status = `SAMPLE, not a forecast: ${d.label}`;
-  else if (!d.level) status = 'No avalanche rating published';
-  else if (!d.current) status = `Forecast not current. Last rating: ${d.label}`;
-  if (d.warning && !d.sample) status += ' · Avalanche warning';
-  text.textContent = status;
-  pill.classList.toggle('not-current', !d.current);
-  if (d.current) Object.assign(dot.style, { background: d.color, borderColor: d.level === 5 ? '#fff' : d.color });
-  $('s-title').textContent = d.name;
-  $('s-status').textContent = d.sample ? 'avalanche.org could not be reached. This is made-up sample data. Do not use it.' : status;
-  $('s-advice').textContent = d.advice;
-  $('s-dates').textContent = d.sample ? '' : `Issued ${day(d.issued) ?? 'unknown'}. Expires ${day(d.expires) ?? 'unknown'}.`;
-  $('s-link').href = d.link;
-  pill.onclick = () => $('sheet').showModal();
-}).catch((e) => {
-  console.warn(e);
-  $('danger').lastElementChild.textContent = 'Avalanche danger unavailable. Check cnfaic.org';
-});
-$('s-close').onclick = () => $('sheet').close();
-
-// ---- clouds ----
 const loaded = new Promise((ok) => map.once('load', ok));
-Promise.all([Wx.loadClouds(), loaded]).then(([c]) => {
-  const last = c.times.length - 1, slider = $('hour');
-  slider.max = last;
-  slider.disabled = false;
-  const now = c.times.findLastIndex((t) => t <= Date.now());
-  slider.value = Math.max(0, now);
-  c.times.forEach((t, i) => {
-    if (i % 24 || last - i < 12) return; // the feed starts at Alaska midnight
-    const s = document.createElement('span');
-    s.textContent = i ? new Date(t + 12 * 36e5).toLocaleDateString('en-US', { timeZone: Wx.TZ, weekday: 'short', day: 'numeric' }) : 'Today';
-    s.style.left = `${(100 * i) / last}%`;
-    $('days').append(s);
-  });
-  const text = () => {
-    const i = +slider.value, m = map.getCenter();
-    $('when').textContent = new Date(c.times[i]).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' });
-    $('cloud-now').textContent = `${c.sample ? 'SAMPLE · ' : ''}${Math.round(Wx.cloudAt(c.values[i], m.lng, m.lat))}% cloud at map center`;
-  };
-  const show = () => {
-    text();
-    Wx.drawClouds(clouds, c.values[+slider.value]);
-    const src = map.getSource('clouds');
-    src.play(); src.pause(); // uploads the canvas once, without redrawing every frame
-    map.triggerRepaint();
-  };
-  slider.addEventListener('input', show);
-  map.on('moveend', text);
-  show();
-}).catch((e) => { console.warn(e); $('when').textContent = 'Clouds unavailable'; });
+$('s-close').onclick = () => $('sheet').close();
+$('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').close(); });
 
-// ---- forest ----
-Promise.all([Land.forestLayer(), loaded]).then(([f]) => {
-  map.addSource('forest', { type: 'canvas', animate: false, ...f });
-  map.addLayer({ id: 'forest', type: 'raster', source: 'forest', paint: { 'raster-fade-duration': 0 } }, 'water');
-}).catch((e) => console.warn('Forest:', e));
+let region = null, grid = null, danger = null, route = null, kind = 'cloud';
+const center = () => { const c = map.getCenter(); return [c.lng, c.lat]; };
+const picked = () => grid?.times[+$('hour').value] ?? Date.now();
+
+// ---- trails, water, names and trees, loaded for each area when you first go there ----
+const json = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); });
+const ground = { roads: { ...empty, features: [] }, water: { ...empty, features: [] }, places: { ...empty, features: [] } };
+const grounds = new Map();
+function loadGround(r) {
+  if (!grounds.has(r.id)) grounds.set(r.id, Promise.all(Object.keys(ground).map((k) => json(`data/${r.id}/${k}.geojson`))).then(async (parts) => {
+    await loaded;
+    Object.keys(ground).forEach((k, i) => { ground[k].features.push(...parts[i].features); map.getSource(k).setData(ground[k]); });
+  }).catch((e) => { grounds.delete(r.id); throw e; }));
+  return grounds.get(r.id);
+}
+async function showForest(r) {
+  const f = await Land.forestLayer(r), id = `forest-${r.id}`;
+  await loaded;
+  if (map.getSource(id)) return;
+  map.addSource(id, { type: 'canvas', animate: false, ...f });
+  map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-fade-duration': 0 } }, 'water');
+}
+
+// ---- avalanche forecast for the zone under the map center ----
+let zoneJob = 0;
+async function loadDanger() {
+  const { fc, sample } = await Av.loadZones(), f = Av.pickZone(fc, center(), region?.zone), id = f ? +f.id : null;
+  if (danger && danger.zone?.id === id) return;
+  const job = ++zoneJob;
+  danger = f ? { zone: Av.readZone(f), sample, region: REGIONS.find((r) => r.center === f.properties.center_id) } : { zone: null };
+  showDanger();
+  showFlags();
+  if (!f || sample) return;
+  const mine = danger;
+  try { mine.product = await Av.loadProduct(mine.zone.center, id); } catch (e) { console.warn(e); mine.failed = true; }
+  if (job === zoneJob) { showDanger(); showFlags(); }
+}
+function showDanger() {
+  const { zone: z, sample, product } = danger, pill = $('danger'), [dot, text] = pill.children;
+  let status = 'No avalanche forecast here';
+  if (z) {
+    status = `${z.label} danger`;
+    if (sample) status = `SAMPLE, not a forecast: ${z.label}`;
+    else if (!z.current) status = product?.expires && +product.expires < Date.now() ? 'Forecast expired' : 'No danger rating';
+    if (z.warning && !sample) status += ' · Avalanche warning';
+  }
+  text.textContent = status;
+  pill.classList.toggle('not-current', !z?.current);
+  Object.assign(dot.style, z?.current ? { background: z.color, borderColor: z.level === 5 ? '#fff' : z.color } : { background: '', borderColor: '' });
+  pill.disabled = !z;
+}
+$('danger').onclick = () => { if (danger?.zone) Sheets.dangerSheet(danger); };
+
+// ---- weather layers and the time slider ----
+function readout() {
+  const g = grid, i = +$('hour').value;
+  if (!g) return;
+  $('when').textContent = new Date(g.times[i]).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' });
+  const w = Wx.weatherAt(g, i, ...center());
+  const text = { cloud: `${Math.round(w.cloud)}% cloud`, snow: `${w.snow24 < 1 ? w.snow24.toFixed(1) : Math.round(w.snow24)} in snow in 24 h`, wind: `${Wx.compass(w.dir)} ${Math.round(w.wind)}, gusts ${Math.round(w.gust)} mph` }[kind ?? 'cloud'];
+  $('wx-now').textContent = region ? `${g.sample ? 'SAMPLE · ' : ''}${text} ›` : 'Forecast here ›';
+}
+function showWeather() {
+  if (!grid) return;
+  readout();
+  map.setLayoutProperty('weather', 'visibility', kind ? 'visible' : 'none');
+  map.setLayoutProperty('wind-arrow', 'visibility', kind === 'wind' ? 'visible' : 'none');
+  if (kind) {
+    Wx.drawLayer(wxCanvas, grid, kind, +$('hour').value);
+    const src = map.getSource('weather');
+    src.setCoordinates(grid.geo.corners);
+    src.play(); src.pause(); // uploads the canvas once, without redrawing every frame
+  }
+  if (kind === 'wind') map.getSource('wind').setData(Wx.windArrows(grid, +$('hour').value));
+  map.triggerRepaint();
+}
+const grids = new Map();
+async function loadWeather(r) {
+  if (!grids.has(r.id)) grids.set(r.id, Wx.loadGrid(r));
+  const g = await grids.get(r.id);
+  await loaded;
+  if (region !== r) return;
+  const slider = $('hour'), at = grid ? picked() : Date.now(), last = g.times.length - 1;
+  grid = g;
+  slider.min = g.first;
+  slider.max = last;
+  slider.value = Math.max(g.first, g.times.findLastIndex((t) => t <= at));
+  slider.disabled = false;
+  $('days').replaceChildren();
+  for (let i = g.first; last - i >= 12; i += 24) { // the feed starts at Alaska midnight
+    const s = el('span', i > g.first ? new Date(g.times[i] + 12 * 36e5).toLocaleDateString('en-US', { timeZone: Wx.TZ, weekday: 'short', day: 'numeric' }) : 'Today');
+    s.style.left = `${(100 * (i - g.first)) / (last - g.first)}%`;
+    $('days').append(s);
+  }
+  showWeather();
+  showFlags();
+}
+$('hour').addEventListener('input', () => { showWeather(); showFlags(); });
+for (const b of document.querySelectorAll('[data-wx]')) b.onclick = () => {
+  kind = kind === b.dataset.wx ? null : b.dataset.wx;
+  for (const o of document.querySelectorAll('[data-wx]')) o.setAttribute('aria-pressed', o.dataset.wx === kind);
+  showWeather();
+};
+$('t-slope').onclick = () => {
+  const on = $('t-slope').getAttribute('aria-pressed') !== 'true';
+  $('t-slope').setAttribute('aria-pressed', on);
+  map.setLayoutProperty('slope', 'visibility', on ? 'visible' : 'none');
+  $('legend').hidden = !on;
+};
+$('wx-now').onclick = async () => {
+  const [lon, lat] = center();
+  let metres = 0;
+  try { metres = (await T.heightWindow(Math.floor(T.lonToX(lon, 13)), Math.floor(T.latToY(lat, 13)), 1, 1))[0]; }
+  catch { $('wx-now').textContent = 'No connection'; return; }
+  Sheets.pointSheet({ lon, lat, metres });
+};
+
+// ---- moving between areas ----
+const pick = $('region');
+pick.append(...REGIONS.map((r) => el('option', { value: r.id }, r.name)), el('option', { value: '', disabled: true, hidden: true }, 'Go to area'));
+const goTo = (r) => map.fitBounds(r.view, { duration: 0 });
+pick.onchange = () => { const r = REGIONS.find((x) => x.id === pick.value); if (r) goTo(r); };
+function arrive() {
+  const r = regionAt(...center()) ?? null;
+  if (r !== region || !pick.dataset.ready) {
+    region = r;
+    pick.dataset.ready = 'yes';
+    pick.value = r?.id ?? '';
+    if (r) {
+      try { localStorage.setItem('area', r.id); } catch { /* not remembered */ }
+      loadGround(r).catch((e) => console.warn('Base map:', e));
+      showForest(r).catch((e) => console.warn('Forest:', e));
+      loadWeather(r).catch((e) => { console.warn(e); $('when').textContent = 'Weather unavailable'; });
+    }
+  }
+  readout();
+  loadDanger().catch((e) => { console.warn(e); $('danger').lastElementChild.textContent = 'Avalanche danger unavailable'; });
+}
 
 // ---- up-track ----
-const json = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); });
-let ground;
-const groundLines = () => (ground ??= Promise.all([json('data/roads.geojson'), json('data/water.geojson')]).catch((e) => { ground = null; throw e; }));
 const worker = new Worker(new URL('./route-worker.js', import.meta.url), { type: 'module' });
 const pins = [];
 let job = 0;
@@ -131,9 +206,44 @@ const inWorker = (msg, transfer) => new Promise((ok, bad) => {
   worker.postMessage(msg, transfer);
 });
 
+const START_TEXT = 'Then tap your end point. The track prefers trails, roads and low-angle ground.';
+$('r-text').textContent = START_TEXT;
+
+/** Ties a line to the forecast zone and weather where the line is, wherever the map is looking. */
+async function attach(r) {
+  const m = r.samples[r.samples.length >> 1], area = regionAt(m.lon, m.lat);
+  r.bands = BANDS_FT[2815];
+  const jobs = [Av.loadZones().then(async ({ fc, sample }) => {
+    const f = Av.pickZone(fc, [m.lon, m.lat], area?.zone);
+    if (!f) return;
+    r.zone = Av.readZone(f);
+    r.bands = BANDS_FT[r.zone.id] ?? r.bands;
+    if (!sample) r.product = await Av.loadProduct(r.zone.center, r.zone.id);
+  })];
+  if (area) jobs.push((grids.get(area.id) ?? grids.set(area.id, Wx.loadGrid(area)).get(area.id)).then((g) => { r.grid = g; }));
+  for (const x of await Promise.allSettled(jobs)) if (x.reason) console.warn('Line data:', x.reason);
+}
+function showFlags() {
+  $('r-more').hidden = !route;
+  if (!map.getSource('flags')) return;
+  const features = [];
+  if (route) {
+    const s = route.samples, line = (kind, p) => { const c = s.slice(p.from, p.to + 1).map((q) => [q.lon, q.lat]); if (c.length > 1) features.push({ type: 'Feature', properties: { kind }, geometry: { type: 'LineString', coordinates: c } }); };
+    const { product, bands } = route, flags = Sheets.terrainFlags(route);
+    flags.find((f) => f.key === 'above')?.parts.forEach((p) => line('above', p));
+    if (Av.ratingsAt(product, picked())) Plan.problemStretches(s, route.spacing, product, bands).forEach((x) => x.parts.forEach((p) => line('problem', p)));
+    $('b-check').textContent = `Line check${flags.length ? ` · ${flags.length} flag${flags.length > 1 ? 's' : ''}` : ''}`;
+  }
+  map.getSource('flags').setData({ type: 'FeatureCollection', features });
+}
+$('b-check').onclick = () => route && Sheets.lineSheet({ route, time: picked(), ...route });
+$('b-time').onclick = () => route && Sheets.timelineSheet({ route, time: picked() });
+
 async function computeRoute() {
   const id = ++job, z = T.BASE_Z;
   setRoute(null);
+  route = null;
+  showFlags();
   const [a, b] = pins.map((p) => { const { lng, lat } = p.getLngLat(); return [T.lonToX(lng, z), T.latToY(lat, z)]; });
   const cell = T.metresPerPixel((a[1] + b[1]) / 2, z);
   const span = Math.hypot(a[0] - b[0], a[1] - b[1]) * cell;
@@ -146,17 +256,26 @@ async function computeRoute() {
     const pad = Math.max(1500, span * 0.35) / cell;
     const x0 = Math.floor(Math.min(a[0], b[0]) - pad), y0 = Math.floor(Math.min(a[1], b[1]) - pad);
     const w = Math.ceil(Math.max(a[0], b[0]) + pad) - x0, h = Math.ceil(Math.max(a[1], b[1]) + pad) - y0;
-    const [heights, trees, [roads, water]] = await Promise.all([T.heightWindow(x0 - 1, y0 - 1, w + 2, h + 2), Land.treesFor(x0, y0, w, h), groundLines()]);
+    const W = T.xToLon(x0, z), E = T.xToLon(x0 + w, z), N = T.yToLat(y0, z), S = T.yToLat(y0 + h, z);
+    const near = REGIONS.filter((q) => q.bounds[0] < E && q.bounds[2] > W && q.bounds[1] < N && q.bounds[3] > S);
+    const [heights, trees] = await Promise.all([T.heightWindow(x0 - 1, y0 - 1, w + 2, h + 2), Land.treesFor(near, x0, y0, w, h), ...near.map(loadGround)]);
+    const { roads, water } = ground;
     if (id !== job) return;
     const r = await inWorker({ id, heights, w, h, cell, step: w * h > 700000 ? 2 : 1, start: [a[0] - x0, a[1] - y0], end: [b[0] - x0, b[1] - y0],
       trees, ways: Land.linesFor(roads, x0, y0, w, h, Land.wayCode), creeks: Land.linesFor(water, x0, y0, w, h, Land.creekCode) }, [heights.buffer, trees.buffer]);
     if (id !== job) return;
     if (!r) return say('No track found', 'Every way there crosses 45° or steeper ground. Drag a point and try again.');
     setRoute(r.path.map(([x, y]) => [T.xToLon(x + x0, z), T.yToLat(y + y0, z)]));
+    for (const p of r.samples) { p.lon = T.xToLon(p.x + x0, z); p.lat = T.yToLat(p.y + y0, z); p.glacier = Land.onGlacier(water, p.lon, p.lat); }
+    await attach(r);
+    if (id !== job) return;
+    route = r;
+    showFlags();
+    const over = r.samples.filter((p) => p.above).length * r.spacing, known = pins.every((p) => regionAt(p.getLngLat().lng, p.getLngLat().lat));
     const s = r.stats, mi = (m) => (m / 1609.344).toFixed(1), ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
     say(`${mi(s.distance)} mi · ${ft(s.gain).toLocaleString()} ft up · about ${Math.floor(min / 60)} h ${min % 60} min`,
-      `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees. Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.`,
-      s.maxSlope >= 30 ? `Crosses avalanche terrain: ${ft(s.over30).toLocaleString()} ft of track on slopes of 30° or more${s.over35 >= 3 ? `, ${ft(s.over35).toLocaleString()} ft on 35° or more` : ''}.` : '');
+      `${known ? `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.` : 'No trail or tree data outside the marked areas.'} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.`,
+      [over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`].filter(Boolean).join('. '));
   } catch (e) {
     console.warn(e);
     if (id === job) say('Could not compute a track', 'Check your connection, then drag a point to retry.');
@@ -164,13 +283,15 @@ async function computeRoute() {
 }
 
 loaded.then(() => {
-  toggle('t-slope', 'slope', 'legend');
-  toggle('t-cloud', 'clouds', 'wx');
+  arrive();
+  map.on('moveend', arrive);
   map.on('click', (e) => {
+    if (map.getZoom() < 9.5) { // too far out to plan: go to the area instead
+      const r = REGIONS.find((q) => { const a = map.project([q.bounds[0], q.bounds[3]]), b = map.project([q.bounds[2], q.bounds[1]]); return e.point.x > a.x - 25 && e.point.x < b.x + 25 && e.point.y > a.y - 25 && e.point.y < b.y + 25; });
+      return r ? goTo(r) : say('Zoom in to plan a line', 'Or tap one of the three marked areas.');
+    }
     if (pins.length === 2) return;
-    const el = document.createElement('div');
-    el.className = pins.length ? 'pin end' : 'pin';
-    const pin = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(e.lngLat).addTo(map);
+    const pin = new maplibregl.Marker({ element: el(pins.length ? 'div.pin.end' : 'div.pin'), draggable: true }).setLngLat(e.lngLat).addTo(map);
     pin.on('dragend', () => { if (pins.length === 2) computeRoute(); });
     pins.push(pin);
     $('clear').hidden = false;
@@ -181,10 +302,12 @@ loaded.then(() => {
     job++;
     pins.splice(0).forEach((p) => p.remove());
     setRoute(null);
+    route = null;
+    showFlags();
     $('busy').hidden = true;
     $('clear').hidden = true;
-    say('Tap the map to set your start', 'Then tap your end point. The track prefers trails, roads and low-angle ground.');
+    say('Tap the map to set your start', START_TEXT);
   };
 });
 
-if (new URLSearchParams(location.search).has('test')) window.__map = map; // for tests/browser.mjs
+if (new URLSearchParams(location.search).has('test')) window.__map = map; // for the browser tests

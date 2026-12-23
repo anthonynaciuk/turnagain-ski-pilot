@@ -1,0 +1,102 @@
+{
+ "id": 187743,
+ "published_time": "2026-12-20T16:32:00+00:00",
+ "expires_time": "2026-12-21T14:30:00+00:00",
+ "product_type": "forecast",
+ "status": "published",
+ "danger": [
+  {
+   "lower": 3,
+   "upper": 3,
+   "middle": 3,
+   "valid_day": "current"
+  }
+ ],
+ "forecast_zone": [
+  {
+   "id": 1610,
+   "name": "Intermountain",
+   "url": "https://alaskasnow.org/valdez-forecast/#/intermountain/",
+   "state": "AK",
+   "zone_id": "vac-intermountain",
+   "config": null
+  }
+ ],
+ "author": "Test",
+ "bottom_line": "<p>Shortened &amp; <strong>test</strong> text.</p>",
+ "hazard_discussion": null,
+ "forecast_avalanche_problems": [
+  {
+   "rank": 1,
+   "likelihood": "likely",
+   "location": [
+    "north upper",
+    "north middle",
+    "northeast upper",
+    "northeast middle",
+    "east upper",
+    "east middle",
+    "southeast upper",
+    "southeast middle",
+    "south upper",
+    "south middle",
+    "southwest upper",
+    "southwest middle",
+    "southwest lower",
+    "west upper",
+    "west middle",
+    "northwest upper",
+    "northwest middle",
+    "south lower",
+    "southeast lower",
+    "east lower",
+    "west lower",
+    "northeast lower",
+    "north lower",
+    "northwest lower"
+   ],
+   "size": [
+    "1",
+    "2"
+   ],
+   "name": "Wind Slab",
+   "discussion": "<p>Note.</p>"
+  },
+  {
+   "rank": 2,
+   "likelihood": "unlikely",
+   "location": [
+    "north upper",
+    "northeast upper",
+    "east upper",
+    "southeast upper",
+    "south upper",
+    "southwest upper",
+    "west upper",
+    "northwest upper",
+    "north middle",
+    "northeast middle",
+    "east middle",
+    "southeast middle",
+    "south middle",
+    "southwest middle",
+    "west middle",
+    "northwest middle",
+    "north lower",
+    "northeast lower",
+    "east lower",
+    "southeast lower",
+    "south lower",
+    "southwest lower",
+    "west lower",
+    "northwest lower"
+   ],
+   "size": [
+    "2",
+    "3"
+   ],
+   "name": "Glide Avalanches",
+   "discussion": "<p>Note.</p>"
+  }
+ ]
+}

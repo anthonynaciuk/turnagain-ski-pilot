@@ -1,10 +1,12 @@
-// Avalanche danger for Turnagain from the public avalanche.org map-layer feed.
+// Avalanche forecasts from the public avalanche.org feeds.
 // Format: https://github.com/NationalAvalancheCenter/Avalanche.org-Public-API-Docs
-const API = 'https://api.avalanche.org/v2/public/products/map-layer';
-const HERE = [-149.198, 60.797]; // Turnagain Pass
-export const CENTER_URL = 'https://www.cnfaic.org/';
+const API = 'https://api.avalanche.org/v2/public';
+export const CENTER_URL = 'https://avalanche.org/';
 export const LEVELS = ['No rating', 'Low', 'Moderate', 'Considerable', 'High', 'Extreme'];
-const COLORS = ['#8A97A4', '#50B848', '#FFF200', '#F7941E', '#ED1C24', '#231F20'];
+export const COLORS = ['#8A97A4', '#50B848', '#FFF200', '#F7941E', '#ED1C24', '#231F20'];
+export const ASPECTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+export const BANDS = ['lower', 'middle', 'upper'];
+const DAY = 864e5;
 
 function inRing([x, y], ring) {
   let inside = false;
@@ -14,36 +16,69 @@ function inRing([x, y], ring) {
   }
   return inside;
 }
-function contains(geom, p) {
+export function contains(geom, p) {
   const polys = geom?.type === 'Polygon' ? [geom.coordinates] : geom?.type === 'MultiPolygon' ? geom.coordinates : [];
   return polys.some((r) => inRing(p, r[0]) && !r.slice(1).some((hole) => inRing(p, hole)));
 }
 
-/** The zone that contains Turnagain Pass, or failing that one named Turnagain. */
-export function pickZone(fc) {
+/** The forecast zone under a point, or the area's main zone when the point is in none. */
+export function pickZone(fc, point, fallbackId) {
   const f = fc?.features ?? [];
-  return f.find((z) => contains(z.geometry, HERE)) ?? f.find((z) => /turnagain/i.test(z.properties?.name ?? ''));
+  return f.find((z) => contains(z.geometry, point)) ?? f.find((z) => +z.id === fallbackId);
 }
 
-// The feed's dates carry no time zone and the docs do not name one. Reading them as UTC
-// is the cautious choice for Alaska: if they are really local, we expire early, not late.
+// Dates without a time zone are UTC: the forecast feed gives the same moments with +00:00.
 const date = (s) => {
   if (!s) return null;
   const d = new Date(/(Z|[+-]\d\d:?\d\d)$/.test(s) ? s : s + 'Z');
   return isNaN(d) ? null : d;
 };
+const level = (n) => (Number.isInteger(n) && n >= 1 && n <= 5 ? n : 0);
+const safeLink = (s) => (/^https?:\/\//.test(s ?? '') ? s : CENTER_URL);
 
 export function readZone(f, now = Date.now()) {
-  const p = f.properties, level = Number.isInteger(p.danger_level) && p.danger_level >= 1 && p.danger_level <= 5 ? p.danger_level : 0;
-  const issued = date(p.start_date), expires = date(p.end_date);
+  const p = f.properties, n = level(p.danger_level), issued = date(p.start_date), expires = date(p.end_date);
   // A rating is current only when the feed proves it: a rating with no expiry is not trusted.
-  const current = level > 0 && !!expires && +expires > now && !(issued && +issued > now + 864e5);
+  const current = n > 0 && !!expires && +expires > now && !(issued && +issued > now + DAY);
+  return { id: +f.id, name: p.name, center: p.center_id, centerName: p.center ?? '', level: n, label: LEVELS[n], color: COLORS[n],
+    advice: p.travel_advice || '', link: safeLink(p.link), issued, expires, current, warning: !!p.warning?.product };
+}
+
+/** Plain text from the feed's HTML. Always shown with textContent, never as HTML. */
+export function plain(html) {
+  if (!html) return '';
+  const spaced = html.replace(/<\/(p|li|div|h\d)>|<br\s*\/?>/gi, ' $&');
+  const s = typeof DOMParser === 'undefined' ? spaced.replace(/<[^>]*>/g, '') : new DOMParser().parseFromString(spaced, 'text/html').body.textContent;
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+/** Newest published forecast or summary for a zone. */
+export function pickProduct(list, zoneId) {
+  return (list ?? []).filter((p) => p.status === 'published' && ['forecast', 'summary'].includes(p.product_type) && p.forecast_zone?.some((z) => +z.id === zoneId))
+    .sort((a, b) => +date(b.published_time) - +date(a.published_time))[0];
+}
+
+export function readProduct(p) {
+  const day = (d) => { const r = p.danger?.find((x) => x.valid_day === d); return r ? BANDS.map((b) => level(r[b])) : null; };
   return {
-    name: p.name, level, label: LEVELS[level], color: COLORS[level], advice: p.travel_advice || '',
-    link: /^https?:\/\//.test(p.link ?? '') ? p.link : CENTER_URL,
-    issued, expires, current, warning: !!p.warning?.product
+    type: p.product_type, author: p.author ?? '', issued: date(p.published_time), expires: date(p.expires_time),
+    today: day('current'), tomorrow: day('tomorrow'),
+    bottomLine: plain(p.bottom_line), discussion: plain(p.hazard_discussion),
+    problems: (p.forecast_avalanche_problems ?? []).sort((a, b) => a.rank - b.rank).map((q) => ({
+      name: q.name, likelihood: q.likelihood ?? '', size: (q.size ?? []).map(Number), text: plain(q.discussion),
+      at: new Set((q.location ?? []).map((s) => s.toLowerCase()))
+    }))
   };
 }
+
+/** Ratings [lower, middle, upper] that the center issued for a moment, or null when it issued none. */
+export function ratingsAt(product, time) {
+  if (!product?.issued || !product.expires || time < +product.issued) return null;
+  if (time < +product.expires) return product.today;
+  return time < +product.expires + DAY ? product.tomorrow : null;
+}
+export const bandOf = (feet, [low, high]) => (feet >= high ? 2 : feet >= low ? 1 : 0);
+export const hits = (problem, aspect, band) => problem.at.has(`${ASPECTS[aspect]} ${BANDS[band]}`);
 
 async function getJson(url) {
   const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
@@ -51,12 +86,27 @@ async function getJson(url) {
   return res.json();
 }
 
-export async function loadDanger() {
-  for (const url of [`${API}/CNFAIC`, API]) { // centre feed first, then the national one
-    try {
-      const zone = pickZone(await getJson(url));
-      if (zone) return { ...readZone(zone), sample: false };
-    } catch (e) { console.warn('Avalanche feed:', e); }
+let zones;
+export function loadZones() {
+  return (zones ??= getJson(`${API}/products/map-layer`).then((fc) => {
+    if (!fc.features?.length) throw new Error('Empty zone list');
+    return { fc, sample: false };
+  }).catch(async (e) => {
+    console.warn('Avalanche feed:', e);
+    zones = null;
+    return { fc: await getJson('data/sample-avalanche.json'), sample: true };
+  }));
+}
+
+const products = new Map();
+/** Full forecast for a zone (danger by elevation, problems by aspect), or null if none this week. */
+export function loadProduct(center, zoneId, now = Date.now()) {
+  if (!products.has(zoneId)) {
+    const ymd = (t) => new Date(t).toISOString().slice(0, 10);
+    products.set(zoneId, getJson(`${API}/products?avalanche_center_id=${center}&date_start=${ymd(now - 7 * DAY)}&date_end=${ymd(now + DAY)}`).then(async (list) => {
+      const p = pickProduct(list, zoneId);
+      return p ? readProduct(await getJson(`${API}/product/${p.id}`)) : null;
+    }).catch((e) => { products.delete(zoneId); throw e; }));
   }
-  return { ...readZone(pickZone(await getJson('data/sample-avalanche.json'))), sample: true };
+  return products.get(zoneId);
 }

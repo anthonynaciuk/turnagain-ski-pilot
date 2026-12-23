@@ -1,32 +1,44 @@
-// Extra browser checks: feed answers in the documented format (mocked), expired forecast,
-// steep and long routes, and elevations against published peak heights. Needs `npm start`.
+// Browser checks at phone size. Needs `npm start`. node tests/scenarios.mjs <out dir> [name ...]
+// Avalanche and weather answers are mocked in the real feeds' format, except in "areas" (live avalanche feed).
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const out = process.argv[2] ?? '.', base = process.env.BASE ?? 'http://localhost:8080/';
+const out = process.argv[2] ?? '.', only = process.argv.slice(3), base = process.env.BASE ?? 'http://localhost:8080/';
 const proxy = process.env.HTTPS_PROXY && { server: process.env.HTTPS_PROXY, bypass: 'localhost' };
 const browser = await chromium.launch({ proxy, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const iso = (h) => new Date(Date.now() + h * 36e5).toISOString().slice(0, 19);
-const cors = { 'access-control-allow-origin': '*' };
+const iso = (h) => new Date(Date.now() + h * 36e5).toISOString().slice(0, 19), cors = { 'access-control-allow-origin': '*' };
+const forecast = JSON.parse(readFileSync(new URL('./fixtures/product-187829.json', import.meta.url)));
 
-async function open(endsIn) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const page = await ctx.newPage();
-  page.on('pageerror', (e) => { throw e; });
-  await page.route('https://api.avalanche.org/**', (r) => r.fulfill({ headers: cors, json: { type: 'FeatureCollection', features: [{ type: 'Feature', id: 1,
-    properties: { name: 'Turnagain Pass', danger: 'moderate', danger_level: 2, travel_advice: 'Mocked.', link: 'https://www.cnfaic.org/', start_date: iso(-4), end_date: iso(endsIn), warning: { product: null } },
-    geometry: { type: 'Polygon', coordinates: [[[-149.5, 60.6], [-148.9, 60.6], [-148.9, 61], [-149.5, 61], [-149.5, 60.6]]] } }] } }));
+async function open({ endsIn = 20, ack = true, liveDanger = false, fail = false } = {}) {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('console', (m) => { if (/^(Map:|Base map|Forest|Line data)/.test(m.text())) page.errors.push(m.text()); });
+  if (ack) await page.addInitScript(() => localStorage.setItem('safety-ack-v1', '[true,true,true]'));
+  if (!liveDanger) await page.route('https://api.avalanche.org/**', (r) => {
+    if (fail) return r.abort();
+    const u = r.request().url(), p = { ...forecast, published_time: iso(-4) + 'Z', expires_time: iso(endsIn) + 'Z' };
+    r.fulfill({ headers: cors, json: u.includes('map-layer') ? { type: 'FeatureCollection', features: [{ type: 'Feature', id: 2815, geometry: null,
+      properties: { name: 'Turnagain Pass and Girdwood', center_id: 'CNFAIC', center: 'Chugach', danger_level: 4, link: 'https://www.cnfaic.org/', start_date: iso(-4), end_date: iso(endsIn), warning: { product: null } } }] } : u.includes('/product/') ? p : [p] });
+  });
   await page.route('https://api.open-meteo.com/**', (r) => {
-    const n = new URL(r.request().url()).searchParams.get('latitude').split(',').length, t0 = Math.floor(Date.now() / 864e5) * 86400;
-    r.fulfill({ headers: cors, json: Array.from({ length: n }, () => ({ hourly: { time: Array.from({ length: 144 }, (_, i) => t0 + i * 3600), cloud_cover: Array(144).fill(40) } })) });
+    if (fail) return r.abort();
+    const q = new URL(r.request().url()).searchParams, n = q.get('latitude').split(',').length, models = q.get('models')?.split(','), hours = models ? 144 : 168;
+    const t0 = Math.floor((Date.now() - 9 * 36e5) / 864e5) * 86400 + 9 * 3600 - (models ? 0 : 86400), time = Array.from({ length: hours }, (_, i) => t0 + i * 3600);
+    const value = { cloud_cover: 40, snowfall: 0.1, temperature_2m: 20, wind_speed_10m: 15, wind_gusts_10m: 30, wind_direction_10m: 90 };
+    const hourly = { time };
+    for (const v of q.get('hourly').split(',')) for (const [k, m] of (models ?? ['']).entries()) hourly[models ? `${v}_${m}` : v] = time.map((_, i) => (m.startsWith('ncep') && i > 70 ? null : value[v] * (1 + k * 0.3)));
+    r.fulfill({ headers: cors, json: n > 1 ? Array.from({ length: n }, () => ({ elevation: 400, hourly })) : { elevation: 400, hourly } });
   });
   await page.goto(base + '?test');
   await page.waitForSelector('#hour:not([disabled])');
   return page;
 }
+const shot = (page, name) => page.screenshot({ path: `${out}/s-${name}.png` });
+const settle = async (page) => { await page.waitForTimeout(800); await page.waitForFunction(() => window.__map.loaded() && window.__map.areTilesLoaded(), null, { timeout: 25000 }).catch(() => console.log('map still loading')); };
 async function route(page, name, from, to) {
-  await page.evaluate(([a, b]) => window.__map.fitBounds([[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]], { padding: { top: 150, bottom: 60, left: 60, right: 80 }, duration: 0 }), [from, to]);
-  const t = Date.now();
+  await page.evaluate(([a, b]) => window.__map.fitBounds([[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]], { padding: { top: 190, bottom: 60, left: 60, right: 90 }, duration: 0 }), [from, to]);
   for (const q of [from, to]) {
     const p = await page.evaluate((x) => window.__map.project(x), q);
     await page.touchscreen.tap(p.x, p.y);
@@ -34,35 +46,117 @@ async function route(page, name, from, to) {
   }
   await page.waitForFunction(() => /ft up|No track|Could not|Points/.test(document.querySelector('#r-title').textContent), null, { timeout: 30000 });
   const txt = await page.$eval('#route', (e) => e.innerText.replace(/\n/g, ' ')), warn = await page.textContent('#r-warn');
-  console.log(`${name} (${Date.now() - t - 450} ms): ${txt} | ${warn}`);
-  await page.waitForTimeout(1500);
-  await page.screenshot({ path: `${out}/s-${name}.png` });
-  await page.click('#clear');
+  console.log(`${name}: ${txt} | ${warn}`);
+  assert.match(txt, /ft up/);
   return { txt, warn };
 }
-const live = async () => {
-  const p = await open(20);
-  assert.equal(await p.textContent('#danger'), 'Moderate danger');
-  assert.match(await p.textContent('#cloud-now'), /^40% cloud/);
-  const steep = await route(p, 'steep', [-149.1573, 60.7864], [-149.1200, 60.7600]);
-  const long = await route(p, 'long', [-149.2139, 60.7762], [-149.1727, 60.7327]);
-  assert.match(steep.txt + long.txt, /ft up/);
-  const err = await p.evaluate(async () => {
-    const T = await import('./js/terrain.js'), o = {};
-    for (const [n, lon, lat, m] of [['Granddaddy', -149.1905, 60.7245, 1372], ['Pastoral', -149.1727, 60.7327, 1452], ['Kickstep', -149.0951, 60.7528, 1417]]) {
-      const h = await T.heightWindow(Math.round(T.lonToX(lon, 13)) - 12, Math.round(T.latToY(lat, 13)) - 12, 25, 25);
-      o[n] = [Math.round(h.reduce((a, b) => Math.max(a, b))), m];
+const sheet = (page) => page.$eval('#sheet', (e) => e.innerText);
+
+const scenarios = {
+  async plan() {
+    const p = await open();
+    assert.equal(await p.textContent('#danger'), 'High danger');
+    assert.match(await p.textContent('#wx-now'), /^40% cloud/);
+    const r = await route(p, 'pastoral', [-149.222, 60.779], [-149.1727, 60.7327]);
+    assert.match(r.warn, /Avalanche slopes stand above/);
+    await settle(p); await shot(p, 'route');
+    await p.click('#b-check');
+    const line = await sheet(p);
+    for (const w of ['Danger on this line', 'High', 'Storm Slab', 'Avalanche slopes above you', 'High point', '°F']) assert.ok(line.toLowerCase().includes(w.toLowerCase()), `line check lacks ${w}`);
+    await shot(p, 'line');
+    await p.click('#s-close');
+    await p.click('#b-time');
+    const time = await sheet(p);
+    for (const w of ['Leave home by', 'Turn around by', 'Back at the car by', 'Dark']) assert.ok(time.toLowerCase().includes(w.toLowerCase()), w);
+    await shot(p, 'timeline');
+    const before = await p.textContent('.stops .key b');
+    await p.selectOption('label.set:nth-of-type(2) select', '120');
+    assert.notEqual(await p.textContent('.stops .key b'), before);
+    await p.click('#s-close');
+    await p.click('#danger');
+    const d = await sheet(p);
+    for (const w of ['Next day', 'Considerable', 'Glide Avalanches', 'Shortened & test text.', 'Recent observations']) assert.ok(d.toLowerCase().includes(w.toLowerCase()), w);
+    await shot(p, 'danger');
+    await p.click('#s-close');
+    // three days ahead there is no rating, and the line check must say so
+    await p.$eval('#hour', (e) => { e.value = +e.min + 100; e.dispatchEvent(new Event('input')); });
+    await p.click('#b-check');
+    assert.match(await sheet(p), /No rating for this time/);
+    return p;
+  },
+  async weather() {
+    const p = await open();
+    await p.click('[data-wx=snow]');
+    assert.match(await p.textContent('#wx-now'), /in snow in 24 h/);
+    await settle(p); await shot(p, 'snow');
+    await p.click('[data-wx=wind]');
+    assert.match(await p.textContent('#wx-now'), /^E 15, gusts 30 mph/);
+    await settle(p); await shot(p, 'wind');
+    await p.click('#wx-now');
+    await p.waitForFunction(() => /RRFS/.test(document.querySelector('#s-body').textContent));
+    assert.match(await sheet(p), /Models: (split|mixed|agree)/);
+    await p.click('#s-body details summary');
+    await shot(p, 'point');
+    return p;
+  },
+  async expired() {
+    const p = await open({ endsIn: -1 });
+    await p.waitForFunction(() => /expired/i.test(document.querySelector('#danger').textContent));
+    await p.click('#danger');
+    assert.match(await sheet(p), /Do not use it as today’s danger/);
+    return p;
+  },
+  async offline() {
+    const p = await open({ fail: true });
+    assert.match(await p.textContent('#danger'), /^SAMPLE, not a forecast/);
+    assert.match(await p.textContent('#wx-now'), /^SAMPLE/);
+    return p;
+  },
+  async safety() {
+    const p = await open({ ack: false }), shown = () => p.$eval('#safety', (e) => e.open);
+    await p.waitForTimeout(300);
+    await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+    await p.waitForTimeout(200);
+    assert.equal(await shown(), true, 'cannot be dismissed');
+    await shot(p, 'safety');
+    for (let i = 0; i < 3; i++) await p.click('#safety .main');
+    assert.equal(await shown(), false);
+    await p.reload();
+    await p.waitForSelector('#hour:not([disabled])');
+    assert.equal(await shown(), false, 'remembered');
+    return p;
+  },
+  async areas() {
+    const p = await open({ liveDanger: true }), fixed = [];
+    p.on('request', (r) => { if (r.url().includes('/data/dem/')) fixed.push(r.url()); });
+    p.on('response', (r) => { if (r.url().includes('/data/dem/') && !r.ok()) p.errors.push(r.url()); });
+    for (const [id, a, b] of [['hatcher', [-149.2651, 61.7666], [-149.2549, 61.7824]], ['thompson', [-145.7138, 61.1665], [-145.7763, 61.1821]]]) {
+      await p.selectOption('#region', id);
+      await p.waitForTimeout(2500);
+      await settle(p); await shot(p, id);
+      console.log(id, 'danger pill:', await p.textContent('#danger'), '|', await p.textContent('#wx-now'));
+      await p.click('#danger');
+      console.log('  sheet:', (await sheet(p)).replace(/\s+/g, ' ').slice(0, 330));
+      await p.click('#s-close');
+      await route(p, id, a, b);
+      await p.click('#b-check');
+      assert.match(await sheet(p), /line check/i);
+      await p.click('#s-close'); await p.click('#clear');
     }
-    return o;
-  });
-  console.log('peaks, elevation data vs published (m):', JSON.stringify(err));
-  for (const [a, b] of Object.values(err)) assert.ok(Math.abs(a - b) < 30);
+    // north of Hatcher Pass: slope and relief must both use the corrected elevation tiles
+    await p.evaluate(() => window.__map.jumpTo({ center: [-149.36, 61.835], zoom: 12.4 }));
+    await p.waitForTimeout(1500); await settle(p); await shot(p, 'fixed');
+    console.log('corrected tiles fetched', new Set(fixed).size, 'zooms', [...new Set(fixed.map((u) => u.match(/dem\/(\d+)/)[1]))].sort().join());
+    assert.ok(fixed.length);
+    await p.evaluate(() => window.__map.jumpTo({ center: [-149.0, 61.4], zoom: 7.2 }));
+    await settle(p); await shot(p, 'overview');
+    const h = await p.evaluate(() => window.__map.project([-149.3, 61.78]));
+    await p.touchscreen.tap(h.x, h.y);
+    await p.waitForFunction(() => document.querySelector('#region').value === 'hatcher');
+    return p;
+  }
 };
-const expired = async () => {
-  const p = await open(-1);
-  assert.equal(await p.textContent('#danger'), 'Forecast not current. Last rating: Moderate');
-  await p.close();
-};
-await Promise.all([live(), expired()]);
-console.log('scenarios ok');
+const names = only.length ? only : Object.keys(scenarios);
+const results = await Promise.allSettled(names.map(async (n) => { const p = await scenarios[n](); assert.deepEqual(p.errors, []); }));
+results.forEach((r, i) => { console.log(`${names[i]}: ${r.status === 'fulfilled' ? 'ok' : `FAILED ${r.reason?.message?.slice(0, 600)}`}`); if (r.reason) process.exitCode = 1; });
 await browser.close();

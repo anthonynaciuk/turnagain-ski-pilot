@@ -3,9 +3,14 @@
 // zoom 13 (about 9 m per pixel at Turnagain). Lower zooms take the MAXIMUM of the
 // z13 pixels they cover, so zooming out never hides a steep slope by averaging it.
 
+import { FIXED } from './dem-fixes.js';
+
 export const TILE = 256;
 export const BASE_Z = 13;
 export const TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+/** The AWS set has false cliffs in places, mostly north of Hatcher Pass. Those tiles come from this site instead. */
+export const tileUrl = (z, x, y) => (FIXED.has(`${z}/${x}/${y}`) ? new URL(`../data/dem/${z}-${x}-${y}.png`, import.meta.url).href
+  : TILE_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y));
 const EARTH = 40075016.686;
 
 export const SLOPE_CLASSES = [
@@ -98,8 +103,7 @@ function lru(limit, make) {
 }
 
 const heightCache = lru(140, async (x, y) => {
-  const url = TILE_URL.replace('{z}', BASE_Z).replace('{x}', x).replace('{y}', y);
-  const res = await fetch(url);
+  const res = await fetch(tileUrl(BASE_Z, x, y));
   if (!res.ok) throw new Error(`Elevation tile ${res.status}`);
   const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const ctx = new OffscreenCanvas(TILE, TILE).getContext('2d', { willReadFrequently: true });
@@ -137,6 +141,12 @@ const slopeCache = lru(60, async (z, x, y) => {
   return slopeFromHeights(h, TILE, TILE, (r) => metresPerPixel(y * TILE + r + 0.5, BASE_Z));
 });
 const slopeTile = (z, x, y) => slopeCache(`${z}/${x}/${y}`, z, x, y);
+
+/** Script for the relief and contour worker: the library's own, with corrected tiles swapped in as it fetches. */
+export function fixedWorker(original) {
+  const swap = Object.fromEntries([...FIXED].map((k) => [TILE_URL.replace('{z}/{x}/{y}', k), tileUrl(...k.split('/'))]));
+  return URL.createObjectURL(new Blob([`const swap=${JSON.stringify(swap)},get=self.fetch;self.fetch=(u,o)=>get(swap[u]??u,o);importScripts(${JSON.stringify(original)});`], { type: 'text/javascript' }));
+}
 
 /** MapLibre protocol handler for slope://z/x/y */
 export async function slopeProtocol({ url }) {

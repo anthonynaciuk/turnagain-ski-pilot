@@ -7,6 +7,7 @@ const proxy = process.env.HTTPS_PROXY && { server: process.env.HTTPS_PROXY, bypa
 const browser = await chromium.launch({ proxy, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 const page = await ctx.newPage(), errors = [];
+await page.addInitScript(() => localStorage.setItem('safety-ack-v1', '[true,true,true]'));
 page.on('pageerror', (e) => { errors.push(e.message); console.log('  PAGEERROR', e.stack); });
 page.on('console', (m) => ['error', 'warning'].includes(m.type()) && console.log('  console:', m.text().slice(0, 200)));
 const idle = () => page.waitForFunction(() => window.__map?.loaded() && window.__map.areTilesLoaded(), null, { timeout: 15000 });
@@ -14,7 +15,7 @@ const step = (s) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s ${s}`
 
 await page.goto(base + '?test');
 await page.waitForSelector('#hour:not([disabled])', { timeout: 45000 });
-await idle(); step('loaded: ' + (await page.textContent('#danger')) + ' | ' + (await page.textContent('#cloud-now')));
+await idle(); step('loaded: ' + (await page.textContent('#danger')) + ' | ' + (await page.textContent('#wx-now')));
 await page.screenshot({ path: `${out}/1-home.png` });
 
 await page.$eval('#hour', (e) => { e.value = 60; e.dispatchEvent(new Event('input')); });
@@ -33,7 +34,7 @@ await page.waitForFunction(() => /ft up|No track|Could not/.test(document.queryS
 const title = await page.textContent('#r-title');
 step(`route: ${title} | ${await page.textContent('#r-text')} | ${await page.textContent('#r-warn')}`);
 assert.match(title, /ft up/);
-await page.click('#t-cloud'); await idle(); await page.waitForTimeout(400);
+await page.click('[data-wx=cloud]'); await idle(); await page.waitForTimeout(400);
 await page.screenshot({ path: `${out}/3-route.png` });
 await page.click('#danger'); await page.screenshot({ path: `${out}/4-danger.png` }); await page.click('#s-close');
 await page.click('#clear');

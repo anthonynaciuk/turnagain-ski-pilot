@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as A from '../js/avalanche.js';
 import * as Wx from '../js/weather.js';
+import { BANDS_FT, REGIONS, regionAt } from '../js/regions.js';
 
-const zone = (props, geometry) => ({ type: 'Feature', properties: { name: 'Turnagain Pass', danger_level: 3, start_date: '2026-12-22T16:00:00', end_date: '2026-12-23T16:00:00', ...props }, geometry });
+const file = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url)));
+const zone = (props, geometry, id = 1) => ({ type: 'Feature', id, properties: { name: 'Turnagain Pass', danger_level: 3, start_date: '2026-12-22T16:00:00', end_date: '2026-12-23T16:00:00', ...props }, geometry });
 const now = Date.UTC(2026, 11, 22, 20);
+const geo = Wx.gridFor(REGIONS[0].bounds);
 
 test('current, expired, undated and unrated forecasts', () => {
   assert.equal(A.readZone(zone(), now).current, true);
@@ -18,32 +21,97 @@ test('current, expired, undated and unrated forecasts', () => {
 test('unsafe links are replaced', () => {
   assert.equal(A.readZone(zone({ link: 'javascript:alert(1)' }), now).link, A.CENTER_URL);
 });
-test('zone chosen by location before name', () => {
+test('zone chosen by location, then by the area’s main zone', () => {
   const box = (w, s, e, n) => ({ type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] });
-  const fc = { features: [zone({ name: 'Not Turnagain' }, box(-148, 60, -147, 61)), zone({ name: 'Zone B' }, box(-149.5, 60.6, -149, 61))] };
-  assert.equal(A.pickZone(fc).properties.name, 'Zone B');
-  assert.equal(A.pickZone({ features: [zone()] }).properties.name, 'Turnagain Pass');
-  assert.equal(A.pickZone({ features: [] }), undefined);
+  const fc = { features: [zone({ name: 'A' }, box(-148, 60, -147, 61), 7), zone({ name: 'B' }, box(-149.5, 60.6, -149, 61), 8)] };
+  assert.equal(A.pickZone(fc, [-149.2, 60.8]).properties.name, 'B');
+  assert.equal(A.pickZone(fc, [-140, 60.8], 7).properties.name, 'A');
+  assert.equal(A.pickZone(fc, [-140, 60.8]), undefined);
 });
-test('the bundled sample can never read as a current forecast', () => {
-  const s = JSON.parse(readFileSync(new URL('../data/sample-avalanche.json', import.meta.url)));
-  assert.equal(A.readZone(A.pickZone(s)).current, false);
+test('the bundled sample covers every area and can never read as current', () => {
+  for (const r of REGIONS) assert.equal(A.readZone(A.pickZone(file('../data/sample-avalanche.json'), [0, 0], r.zone)).current, false);
 });
-test('sample clouds: 144 hours starting at Alaska midnight, 0 to 100', () => {
-  const c = Wx.parseClouds(Wx.sampleClouds(now));
-  assert.equal(c.times.length, 144);
-  assert.equal(new Date(c.times[0]).toISOString(), '2026-12-22T09:00:00.000Z');
-  assert.ok(c.values.flat().every((v) => v >= 0 && v <= 100));
+test('real Turnagain forecast: ratings by elevation, today, tomorrow and after', () => {
+  const p = A.readProduct(file('fixtures/product-187829.json'));
+  assert.deepEqual(A.ratingsAt(p, now), [4, 4, 4]);
+  assert.deepEqual(A.ratingsAt(p, now + 864e5), [3, 3, 3]);
+  assert.equal(A.ratingsAt(p, now + 2 * 864e5), null);
+  assert.equal(A.ratingsAt(p, now - 864e5), null);
+  assert.deepEqual(p.problems.map((x) => x.name), ['Storm Slab', 'Glide Avalanches']);
+  assert.equal(p.bottomLine, 'Shortened & test text.'.replace('&', '&amp;')); // entities are decoded by the browser's parser
 });
-test('missing trailing hours are trimmed, short answers refused', () => {
-  const j = Wx.sampleClouds(now);
-  j[4].hourly.cloud_cover[143] = null;
-  assert.equal(Wx.parseClouds(j).times.length, 143);
-  assert.throws(() => Wx.parseClouds(j.slice(1)));
+test('problems match by aspect and elevation band', () => {
+  const p = A.readProduct(file('fixtures/product-187829.json')).problems[1]; // upper elevations only
+  assert.equal(A.hits(p, A.ASPECTS.indexOf('north'), 2), true);
+  assert.equal(A.hits(p, A.ASPECTS.indexOf('north'), 0), false);
+  assert.equal(A.bandOf(999, BANDS_FT[2815]), 0);
+  assert.equal(A.bandOf(1000, BANDS_FT[2815]), 1);
+  assert.equal(A.bandOf(2500, BANDS_FT[2815]), 2);
 });
-test('request asks for 25 points and 6 days with no key', () => {
-  const q = new URL(Wx.cloudUrl()).searchParams;
+test('Hatcher Pass summary has no ratings; Thompson Pass forecast does', () => {
+  const h = A.readProduct(file('fixtures/product-187785.json')), v = A.readProduct(file('fixtures/product-187743.json'));
+  assert.equal(h.type, 'summary');
+  assert.equal(A.ratingsAt(h, now), null);
+  assert.deepEqual(A.ratingsAt(v, Date.UTC(2026, 11, 20, 20)), [3, 3, 3]);
+  assert.equal(A.ratingsAt(v, now), null); // expired, with no outlook for the next day
+});
+test('newest published forecast for the right zone', () => {
+  const p = (id, t, z, o = {}) => ({ id, status: 'published', product_type: 'forecast', published_time: t, forecast_zone: [{ id: z }], ...o });
+  const list = [p(1, '2026-12-20T16:00:00Z', 5), p(2, '2026-12-21T16:00:00Z', 5), p(3, '2026-12-22T16:00:00Z', 6), p(4, '2026-12-22T16:00:00Z', 5, { product_type: 'weather' }), p(5, '2026-12-22T17:00:00Z', 5, { status: 'draft' })];
+  assert.equal(A.pickProduct(list, 5).id, 2);
+  assert.equal(A.pickProduct(list, 9), undefined);
+});
+test('areas: centers are inside, places in between are not', () => {
+  assert.equal(regionAt(-149.31, 61.77).id, 'hatcher');
+  assert.equal(regionAt(-145.73, 61.13).id, 'thompson');
+  assert.equal(regionAt(-147.5, 61.3), undefined);
+});
+test('weather grid: six days from Alaska midnight, with a day before it for snow totals', () => {
+  const g = Wx.parseGrid(Wx.sampleGrid(geo, now), geo);
+  assert.equal(new Date(g.times[g.first]).toISOString(), '2026-12-22T09:00:00.000Z');
+  assert.equal(g.times.length - g.first, 144);
+  assert.ok(g.v.cloud.flat().every((v) => v >= 0 && v <= 100));
+});
+test('24 hour snow is the sum of the last 24 hours', () => {
+  const j = Wx.sampleGrid(geo, now);
+  j.forEach((p) => p.hourly.snowfall.fill(0.25));
+  const g = Wx.parseGrid(j, geo);
+  assert.equal(g.v.snow24[30][3], 6);
+  assert.equal(Wx.weatherAt(g, 30, -149.2, 60.8).snow24, 6);
+});
+test('temperature falls with height; wind direction averages across north', () => {
+  const j = Wx.sampleGrid(geo, now);
+  j.forEach((p, i) => { p.elevation = 100; p.hourly.temperature_2m.fill(30); p.hourly.wind_direction_10m.fill(i % 2 ? 350 : 10); });
+  const g = Wx.parseGrid(j, geo), w = Wx.weatherAt(g, 40, -149.2, 60.8, 1100);
+  assert.ok(Math.abs(w.temp - 18.3) < 0.01);
+  assert.equal(Wx.compass(w.dir), 'N');
+});
+test('missing last hours are trimmed; short or incomplete answers refused', () => {
+  const j = Wx.sampleGrid(geo, now);
+  j[4].hourly.cloud_cover[167] = null;
+  assert.equal(Wx.parseGrid(j, geo).times.length, 167);
+  assert.throws(() => Wx.parseGrid(j.slice(1), geo));
+  delete j[0].hourly.snowfall;
+  assert.throws(() => Wx.parseGrid(j, geo));
+});
+test('requests carry 25 points and no key', () => {
+  const q = new URL(Wx.gridUrl(geo)).searchParams;
   assert.equal(q.get('latitude').split(',').length, 25);
   assert.equal(q.get('forecast_days'), '6');
   assert.equal(q.has('apikey'), false);
+});
+test('model agreement', () => {
+  const row = (snow, gust) => ({ snow, gust, low: 10, high: 20 });
+  assert.equal(Wx.agreement([row(1, 20), row(2, 25)]).agree, 'Agree');
+  assert.equal(Wx.agreement([row(1, 20), row(5, 25)]).agree, 'Mixed');
+  assert.equal(Wx.agreement([row(1, 20), row(9, 25)]).agree, 'Split');
+  assert.equal(Wx.agreement([row(1, 20), row(1, 60)]).agree, 'Split');
+  assert.equal(Wx.agreement([row(1, 20)]).agree, 'One model');
+});
+test('a model that stops early is left out of later days', () => {
+  const time = Array.from({ length: 48 }, (_, i) => i * 3600), h = { time };
+  for (const m of ['gfs_seamless', 'ncep_rrfs_north_america']) for (const v of ['temperature_2m', 'snowfall', 'wind_gusts_10m']) h[`${v}_${m}`] = time.map((_, i) => (m[0] === 'n' && i > 30 ? null : 1));
+  const d = Wx.parsePoint({ hourly: h });
+  assert.deepEqual(d.map((x) => x.rows.length), [2, 1]);
+  assert.equal(d[0].midSnow, 24);
 });

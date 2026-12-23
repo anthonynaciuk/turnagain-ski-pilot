@@ -234,11 +234,87 @@ export function routeStats(path, grid) {
   return s;
 }
 
+// ---- terrain flags along a finished path ----
+const RAY = Array.from({ length: 16 }, (_, k) => [Math.sin((k * Math.PI) / 8), -Math.cos((k * Math.PI) / 8)]);
+const REACH = 1500, ALPHA = Math.tan((20 * Math.PI) / 180), START = 25;
+
+/**
+ * Could an avalanche from above reach this cell? Looks up to 1,500 m in 16 directions for ground
+ * of 30° to 60° that faces the cell, adds up to 25 m or more of height, has no ridge in between,
+ * and stands at 20° or more above it (the usual reach of a large slide). A screening rule, not a runout model.
+ */
+export function slopesAbove(grid, c, r) {
+  const { elev, slope, w, h, cell } = grid, e0 = elev[r * w + c];
+  for (const [dx, dy] of RAY) {
+    let prev = e0, top = e0, steep = 0;
+    for (let d = 2; d * cell <= REACH; d += 2) {
+      const x = Math.round(c + dx * d), y = Math.round(r + dy * d);
+      if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) break;
+      const i = y * w + x, e = elev[i], rise = (e - prev) / (2 * cell), sl = slope[i];
+      prev = e;
+      top = Math.max(top, e);
+      if (top - e > 15) break; // a ridge or bench rim shields what lies beyond
+      if (sl >= 30 && sl <= 60 && rise >= 0.6 * Math.tan((sl * Math.PI) / 180) && (e - e0) / (d * cell) >= ALPHA) {
+        steep += rise * 2 * cell;
+        if (steep >= START) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Follows the fall line for up to 250 m: does a 30°+ slope end in ground of 50° or more? */
+export function dropBelow(grid, c, r) {
+  const { elev, slope, w, h, cell } = grid;
+  if (slope[r * w + c] < 30) return false;
+  let i = r * w + c, cliff = 0;
+  for (let d = 0; d < 250; d += cell) {
+    const x = i % w, y = Math.floor(i / w);
+    if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return false;
+    let low = i;
+    for (const j of [i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1]) if (elev[j] < elev[low]) low = j;
+    if (low === i) return false;
+    if (slope[low] >= 50) cliff += elev[i] - elev[low];
+    if (cliff >= 15) return true;
+    i = low;
+  }
+  return false;
+}
+
+/** Ground falling away at 35° or more on both sides within about 30 m. */
+export function narrowRidge({ elev, w, h, cell }, c, r) {
+  const n = Math.max(1, Math.round(28 / cell)), e = elev[r * w + c];
+  if (c < n || r < n || c >= w - n || r >= h - n) return false;
+  return [[1, 0], [0, 1], [1, 1], [1, -1]].some(([x, y]) => {
+    const need = Math.hypot(x, y) * n * cell * Math.tan((35 * Math.PI) / 180);
+    return e - elev[(r + y * n) * w + c + x * n] >= need && e - elev[(r - y * n) * w + c - x * n] >= need;
+  });
+}
+
+/** Evenly spaced samples of the ground along a path, about every 20 m. */
+export function describe(path, grid) {
+  const { elev, slope, way, w, h, cell } = grid, legs = [0];
+  for (let i = 1; i < path.length; i++) legs.push(legs[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]) * cell);
+  const total = legs.at(-1), n = Math.max(1, Math.round(total / 20)), samples = [];
+  for (let k = 0, i = 1; k <= n; k++) {
+    const d = (total * k) / n;
+    while (i < legs.length - 1 && legs[i] < d) i++;
+    const t = legs[i] > legs[i - 1] ? (d - legs[i - 1]) / (legs[i] - legs[i - 1]) : 0;
+    const x = path[i - 1][0] + (path[i][0] - path[i - 1][0]) * t, y = path[i - 1][1] + (path[i][1] - path[i - 1][1]) * t;
+    const c = Math.max(1, Math.min(w - 2, Math.round(x))), r = Math.max(1, Math.min(h - 2, Math.round(y))), j = r * w + c;
+    const east = elev[j - 1] - elev[j + 1], north = elev[j + w] - elev[j - w]; // downhill direction
+    samples.push({ x, y, elev: elev[j], slope: slope[j], aspect: Math.round(((Math.atan2(east, north) * 180) / Math.PI + 360) / 45) % 8,
+      way: way[j], above: slopesAbove(grid, c, r), drop: dropBelow(grid, c, r), ridge: narrowRidge(grid, c, r) });
+  }
+  return { samples, spacing: total / n };
+}
+
 export function solve({ heights, w, h, cell, step, start, end, trees, ways = [], creeks = [] }) {
   const grid = buildGrid(heights, w, h, cell, step, { trees, ways: burnLines(ways, w, h), creeks: burnLines(creeks, w, h) });
   const snap = (p) => [Math.min(grid.w - 1, Math.floor(p[0] / step)), Math.min(grid.h - 1, Math.floor(p[1] / step))];
   const raw = findPath(grid, snap(start), snap(end));
   if (!raw) return null;
   const path = smooth(raw, grid);
-  return { path: path.map(([c, r]) => [(c + 0.5) * step, (r + 0.5) * step]), stats: routeStats(path, grid) };
+  const px = (v) => (v + 0.5) * step, { samples, spacing } = describe(path, grid);
+  return { path: path.map(([c, r]) => [px(c), px(r)]), stats: routeStats(path, grid), spacing, samples: samples.map((s) => ({ ...s, x: px(s.x), y: px(s.y) })) };
 }

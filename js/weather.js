@@ -1,82 +1,92 @@
-// Cloud cover from Open-Meteo: 6 days, hourly, on a coarse grid drawn as a soft veil.
-import { lonToX, latToY, yToLat } from './terrain.js';
+// Weather from Open-Meteo: an hourly 5x5 grid per area for the map layers and the line check,
+// and a several-model forecast for one point.
+import { latToY, yToLat } from './terrain.js';
 
 export const TZ = 'America/Anchorage';
-const W = -149.65, E = -148.75, S = 60.5, N = 61.05, COLS = 5, ROWS = 5;
-export const CLOUD_CORNERS = [[W, N], [E, N], [E, S], [W, S]];
-const y0 = latToY(N, 0), y1 = latToY(S, 0);
-// Rows are evenly spaced in Mercator so the picture lines up with the map.
-const POINTS = [];
-for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-  POINTS.push([W + ((E - W) * c) / (COLS - 1), yToLat(y0 + ((y1 - y0) * r) / (ROWS - 1), 0)]);
+const API = 'https://api.open-meteo.com/v1/forecast', COLS = 5, ROWS = 5, PAST = 24, LAPSE = 0.0117; // °F per metre
+const UNITS = { timezone: TZ, timeformat: 'unixtime', temperature_unit: 'fahrenheit', wind_speed_unit: 'mph', precipitation_unit: 'inch' };
+const VARS = { cloud: 'cloud_cover', snow: 'snowfall', temp: 'temperature_2m', wind: 'wind_speed_10m', gust: 'wind_gusts_10m', dir: 'wind_direction_10m' };
+
+/** Grid geometry for an area: rows evenly spaced in Mercator so the picture lines up with the map. */
+export function gridFor([w, s, e, n]) {
+  const W = w - 0.1, E = e + 0.1, S = s - 0.05, N = n + 0.05, y0 = latToY(N, 0), y1 = latToY(S, 0), points = [];
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) points.push([W + ((E - W) * c) / (COLS - 1), yToLat(y0 + ((y1 - y0) * r) / (ROWS - 1), 0)]);
+  return { W, E, y0, y1, points, corners: [[W, N], [E, N], [E, S], [W, S]] };
 }
 
-export function cloudUrl() {
-  const q = new URLSearchParams({
-    latitude: POINTS.map((p) => p[1].toFixed(3)).join(','),
-    longitude: POINTS.map((p) => p[0].toFixed(3)).join(','),
-    hourly: 'cloud_cover', forecast_days: '6', timezone: TZ, timeformat: 'unixtime'
-  });
-  return `https://api.open-meteo.com/v1/forecast?${q}`;
+export function gridUrl(geo) {
+  return `${API}?${new URLSearchParams({
+    latitude: geo.points.map((p) => p[1].toFixed(3)).join(','), longitude: geo.points.map((p) => p[0].toFixed(3)).join(','),
+    hourly: Object.values(VARS).join(','), past_days: '1', forecast_days: '6', ...UNITS
+  })}`;
 }
 
-/** Turns the API's one-object-per-point answer into {times:[ms], values:[hour][point]}. */
-export function parseClouds(json) {
+/** {geo, times:[ms], first, v:{cloud,snow,snow24,temp,wind,gust,dir}[hour][point], elev[point]}. `first` is today's midnight. */
+export function parseGrid(json, geo) {
   const list = Array.isArray(json) ? json : [json];
-  if (list.length !== POINTS.length) throw new Error('Unexpected number of weather points');
+  if (list.length !== geo.points.length) throw new Error('Unexpected number of weather points');
   const times = list[0].hourly.time.map((t) => t * 1000);
-  if (times.length < 24) throw new Error('Weather answer too short');
-  const values = times.map((_, h) => list.map((p) => p.hourly.cloud_cover[h] ?? null));
+  if (times.length < PAST + 24) throw new Error('Weather answer too short');
+  const v = {};
+  for (const [k, name] of Object.entries(VARS)) {
+    if (!list[0].hourly[name]) throw new Error(`Weather answer has no ${name}`);
+    v[k] = times.map((_, h) => list.map((p) => p.hourly[name][h] ?? null));
+  }
   let n = times.length;
-  while (n && values[n - 1].some((v) => v === null)) n--; // the last hours of day 6 can be missing
-  if (!n) throw new Error('No cloud values');
-  return { times: times.slice(0, n), values: values.slice(0, n) };
+  while (n && Object.values(v).some((a) => a[n - 1].some((x) => x === null))) n--; // the last hours can be missing
+  if (n <= PAST) throw new Error('No weather values');
+  for (const k in v) v[k].length = n;
+  v.snow24 = v.snow.map((_, h) => geo.points.map((_, p) => { let s = 0; for (let i = Math.max(0, h - 23); i <= h; i++) s += v.snow[i][p] ?? 0; return s; }));
+  return { geo, times: times.slice(0, n), first: PAST, v, elev: list.map((p) => p.elevation ?? 0) };
 }
 
-/** Start of today in Alaska, in ms. */
-function alaskaMidnight(now) {
+/** Midnight in Alaska on the day that contains `t`, in ms. */
+export function alaskaMidnight(t) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' })
-    .formatToParts(now).map((x) => [x.type, +x.value]));
-  return Math.floor(now / 1000) * 1000 - (p.hour * 3600 + p.minute * 60 + p.second) * 1000;
+    .formatToParts(t).map((x) => [x.type, +x.value]));
+  return Math.floor(t / 1000) * 1000 - (p.hour * 3600 + p.minute * 60 + p.second) * 1000;
 }
 
-/** Invented clouds in the API's own shape, so the fallback exercises the same parser. */
-export function sampleClouds(now = Date.now()) {
-  const t0 = alaskaMidnight(now) / 1000;
-  return POINTS.map((_, i) => {
-    const c = i % COLS, r = Math.floor(i / COLS);
-    const time = [], cloud_cover = [];
-    for (let h = 0; h < 144; h++) {
-      time.push(t0 + h * 3600);
-      const v = 50 + 45 * Math.sin(h / 13 - c * 0.7 + r * 0.3) + 18 * Math.sin(h / 4.1 + r * 1.3 + c);
-      cloud_cover.push(Math.round(Math.max(0, Math.min(100, v))));
+/** Invented weather in the API's own shape, so the fallback exercises the same parser. */
+export function sampleGrid(geo, now = Date.now()) {
+  const t0 = alaskaMidnight(now) / 1000 - PAST * 3600;
+  return geo.points.map((_, i) => {
+    const c = i % COLS, r = Math.floor(i / COLS), o = { time: [] };
+    for (const k of Object.values(VARS)) o[k] = [];
+    for (let h = 0; h < 168; h++) {
+      const wave = Math.sin(h / 13 - c * 0.7 + r * 0.3), cloud = Math.max(0, Math.min(100, 50 + 45 * wave + 18 * Math.sin(h / 4.1 + r * 1.3 + c)));
+      o.time.push(t0 + h * 3600);
+      o.cloud_cover.push(Math.round(cloud));
+      o.snowfall.push(cloud > 75 ? +((cloud - 75) / 60).toFixed(2) : 0);
+      o.temperature_2m.push(+(22 + 6 * Math.sin((h - 9) / 3.8)).toFixed(1));
+      o.wind_speed_10m.push(+(12 + 9 * wave).toFixed(1));
+      o.wind_gusts_10m.push(+(20 + 15 * wave).toFixed(1));
+      o.wind_direction_10m.push((90 + c * 5 + h) % 360);
     }
-    return { hourly: { time, cloud_cover } };
+    return { elevation: 400, hourly: o };
   });
 }
 
-// Each point counts as a call against the free limit, so reuse an answer for an hour.
-const KEEP = 'clouds-v1';
-function saved() {
+/** Each point counts as a call against the free limit, so an answer is reused for an hour. */
+async function cached(key, url, parse) {
   try {
-    const c = JSON.parse(localStorage.getItem(KEEP));
-    if (Date.now() - c.at < 36e5) return parseClouds(c.json);
+    const c = JSON.parse(localStorage.getItem(key));
+    if (Date.now() - c.at < 36e5) return parse(c.json);
   } catch { /* nothing usable saved */ }
-  return null;
+  const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
+  if (!res.ok) throw new Error(`Open-Meteo answered ${res.status}`);
+  const json = await res.json(), out = parse(json);
+  try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), json })); } catch { /* storage off or full */ }
+  return out;
 }
 
-export async function loadClouds() {
-  const old = saved();
-  if (old) return { ...old, sample: false };
+export async function loadGrid(region) {
+  const geo = gridFor(region.bounds);
   try {
-    const res = await fetch(cloudUrl(), { signal: AbortSignal.timeout(12000) });
-    if (!res.ok) throw new Error(`Open-Meteo answered ${res.status}`);
-    const json = await res.json(), clouds = parseClouds(json);
-    try { localStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), json })); } catch { /* storage off or full */ }
-    return { ...clouds, sample: false };
+    return { ...(await cached(`wx2-${region.id}`, gridUrl(geo), (j) => parseGrid(j, geo))), sample: false };
   } catch (e) {
-    console.warn('Clouds: using sample data.', e);
-    return { ...parseClouds(sampleClouds()), sample: true };
+    console.warn('Weather: using sample data.', e);
+    return { ...parseGrid(sampleGrid(geo), geo), sample: true };
   }
 }
 
@@ -87,16 +97,80 @@ function interpolate(v, u, w) {
   const s = (t) => t * t * (3 - 2 * t), a = s(x - c), b = s(y - r), i = r * COLS + c;
   return (v[i] * (1 - a) + v[i + 1] * a) * (1 - b) + (v[i + COLS] * (1 - a) + v[i + COLS + 1] * a) * b;
 }
-export const cloudAt = (values, lon, lat) =>
-  interpolate(values, (lon - W) / (E - W), (latToY(lat, 0) - y0) / (y1 - y0));
+const place = ({ W, E, y0, y1 }, lon, lat) => [(lon - W) / (E - W), (latToY(lat, 0) - y0) / (y1 - y0)];
 
-export function drawClouds(canvas, values) {
-  const ctx = canvas.getContext('2d'), { width: w, height: h } = canvas;
-  const img = ctx.createImageData(w, h);
-  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
-    const c = interpolate(values, x / (w - 1), y / (h - 1)) / 100;
-    img.data[i] = 214; img.data[i + 1] = 222; img.data[i + 2] = 230;
-    img.data[i + 3] = 255 * 0.28 * c;
+/** Everything at one place and hour. With `metres`, temperature is moved to that height. */
+export function weatherAt(grid, h, lon, lat, metres) {
+  const [u, w] = place(grid.geo, lon, lat), at = (a) => interpolate(a, u, w), v = grid.v, rad = Math.PI / 180;
+  const x = at(v.dir[h].map((d) => Math.sin(d * rad))), y = at(v.dir[h].map((d) => Math.cos(d * rad)));
+  const sea = at(v.temp[h].map((t, i) => t + LAPSE * grid.elev[i]));
+  return { cloud: at(v.cloud[h]), snow24: at(v.snow24[h]), wind: at(v.wind[h]), gust: at(v.gust[h]),
+    dir: (Math.atan2(x, y) / rad + 360) % 360, temp: metres === undefined ? at(v.temp[h]) : sea - LAPSE * metres };
+}
+export const compass = (deg) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
+
+const ramp = (stops, x) => { // [[value, r, g, b, alpha], ...]
+  if (x <= stops[0][0]) return stops[0].slice(1);
+  for (let i = 1; i < stops.length; i++) if (x < stops[i][0]) {
+    const [a, b] = [stops[i - 1], stops[i]], t = (x - a[0]) / (b[0] - a[0]);
+    return a.slice(1).map((p, k) => p + (b[k + 1] - p) * t);
+  }
+  return stops.at(-1).slice(1);
+};
+export const LAYERS = {
+  cloud: { field: 'cloud', stops: [[0, 214, 222, 230, 0], [100, 214, 222, 230, 71]] },
+  snow: { field: 'snow24', stops: [[0, 120, 190, 255, 0], [1, 120, 190, 255, 45], [6, 95, 160, 255, 110], [12, 150, 130, 255, 150], [24, 235, 170, 255, 185]] },
+  wind: { field: 'gust', stops: [[10, 90, 220, 210, 0], [20, 90, 220, 210, 45], [35, 60, 200, 230, 100], [50, 130, 140, 255, 145], [70, 230, 130, 255, 180]] }
+};
+export function drawLayer(canvas, grid, kind, h) {
+  const ctx = canvas.getContext('2d'), { width: w, height: ht } = canvas, img = ctx.createImageData(w, ht), { field, stops } = LAYERS[kind], v = grid.v[field][h];
+  for (let y = 0, i = 0; y < ht; y++) for (let x = 0; x < w; x++, i += 4) {
+    const c = ramp(stops, interpolate(v, x / (w - 1), y / (ht - 1)));
+    img.data[i] = c[0]; img.data[i + 1] = c[1]; img.data[i + 2] = c[2]; img.data[i + 3] = c[3];
   }
   ctx.putImageData(img, 0, 0);
+}
+/** Arrows at the grid points, pointing the way the wind blows. */
+export const windArrows = (grid, h) => ({ type: 'FeatureCollection', features: grid.geo.points.map((p, i) => ({ type: 'Feature',
+  properties: { to: (grid.v.dir[h][i] + 180) % 360, gust: String(Math.round(grid.v.gust[h][i])) }, geometry: { type: 'Point', coordinates: p } })) });
+
+// ---- several models at one point ----
+export const MODELS = { ecmwf_ifs: 'ECMWF', gfs_seamless: 'GFS', icon_seamless: 'ICON', gem_seamless: 'GEM', ncep_rrfs_north_america: 'RRFS' };
+export function pointUrl(lon, lat, metres, models = Object.keys(MODELS)) {
+  return `${API}?${new URLSearchParams({ latitude: lat.toFixed(3), longitude: lon.toFixed(3), elevation: String(Math.round(metres)),
+    hourly: 'temperature_2m,snowfall,wind_gusts_10m,cloud_cover', models: models.join(','), forecast_days: '6', ...UNITS })}`;
+}
+
+/** Days with each model's snow, top gust and temperature range, plus how well the models agree. */
+export function parsePoint(json, models = Object.keys(MODELS)) {
+  const { time } = json.hourly, days = [];
+  for (let d = 0; (d + 1) * 24 <= time.length; d++) {
+    const rows = [];
+    for (const m of models) {
+      const get = (name) => (json.hourly[`${name}_${m}`] ?? []).slice(d * 24, d * 24 + 24).filter((x) => x !== null && x !== undefined);
+      const snow = get('snowfall'), gust = get('wind_gusts_10m'), temp = get('temperature_2m');
+      if (snow.length < 22 || temp.length < 22) continue; // this model does not reach this day
+      rows.push({ model: MODELS[m], snow: snow.reduce((a, b) => a + b, 0), gust: gust.length ? Math.max(...gust) : null, low: Math.min(...temp), high: Math.max(...temp) });
+    }
+    if (rows.length) days.push({ time: time[d * 24] * 1000, rows, ...agreement(rows) });
+  }
+  if (!days.length) throw new Error('No model data for this point');
+  return days;
+}
+const mid = (a) => { const s = [...a].sort((x, y) => x - y), n = s.length >> 1; return s.length % 2 ? s[n] : (s[n - 1] + s[n]) / 2; };
+export function agreement(rows) {
+  const snow = rows.map((r) => r.snow), gust = rows.map((r) => r.gust).filter((g) => g !== null);
+  const range = (a) => (a.length ? [Math.min(...a), Math.max(...a)] : null), s = range(snow), g = range(gust);
+  const spread = s[1] - s[0], windSpread = g ? g[1] - g[0] : 0, m = mid(snow);
+  const agree = rows.length < 2 ? 'One model' : spread >= Math.max(6, m) || windSpread >= 35 ? 'Split' : spread <= Math.max(2, m * 0.5) && windSpread <= 15 ? 'Agree' : 'Mixed';
+  return { agree, snow: s, midSnow: m, gust: g, low: Math.min(...rows.map((r) => r.low)), high: Math.max(...rows.map((r) => r.high)) };
+}
+export async function loadPoint(lon, lat, metres) {
+  const key = `pt-${lon.toFixed(2)}-${lat.toFixed(2)}`, all = Object.keys(MODELS);
+  try { return await cached(key, pointUrl(lon, lat, metres), (j) => parsePoint(j)); }
+  catch (e) { // RRFS is the newest model: if the request fails with it, try the other four
+    if (!/ 400$/.test(e.message)) throw e;
+    const four = all.slice(0, 4);
+    return cached(key, pointUrl(lon, lat, metres, four), (j) => parsePoint(j, four));
+  }
 }

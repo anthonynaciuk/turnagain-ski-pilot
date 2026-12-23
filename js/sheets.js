@@ -1,0 +1,173 @@
+// The information sheets: avalanche forecast, line check, trip timeline, point forecast.
+import * as Av from './avalanche.js';
+import * as Wx from './weather.js';
+import * as Plan from './plan.js';
+import { BANDS_FT } from './regions.js';
+import { el, link, openSheet, svg } from './dom.js';
+
+const { FT, MILE, HOUR } = Plan;
+const at = (t, o) => new Date(t).toLocaleString('en-US', { timeZone: Wx.TZ, ...o });
+export const dayTime = (t) => (t ? at(t, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'unknown');
+const clock = (t) => at(t, { hour: 'numeric', minute: '2-digit' });
+export const span = (ms) => { const m = Math.round(ms / 3e5) * 5; return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim(); };
+const ft = (n) => (Math.round(n / 10) * 10).toLocaleString();
+const mi = (m) => (m / MILE < 0.1 ? `${ft(m * FT)} ft` : `${(m / MILE).toFixed(1)} mi`);
+const inches = (n) => (n < 0.1 ? '0 in' : n < 1 ? `${n.toFixed(1)} in` : `${Math.round(n)} in`);
+const bandNames = ([low, high]) => [`Below ${low.toLocaleString()} ft`, `${low.toLocaleString()} to ${high.toLocaleString()} ft`, `Above ${high.toLocaleString()} ft`];
+
+const chip = (n) => {
+  const i = el('i', n ? Av.LEVELS[n] : 'No rating');
+  if (n) Object.assign(i.style, { background: Av.COLORS[n], borderColor: n === 5 ? '#fff' : 'transparent', color: n === 2 || n === 3 || n === 1 ? '#0b1016' : '#fff' });
+  return i;
+};
+
+/** Eight aspects by three elevations; the center is the highest ground. */
+function rose(problem) {
+  const g = svg('svg', { viewBox: '-46 -46 92 92', width: 92, height: 92, role: 'img', 'aria-label': `Where: ${[...problem.at].join(', ') || 'not given'}` });
+  const p = (r, a) => `${(r * Math.sin(a)).toFixed(1)} ${(-r * Math.cos(a)).toFixed(1)}`;
+  for (let a = 0; a < 8; a++) for (let b = 0; b < 3; b++) {
+    const r0 = (2 - b) * 12, r1 = r0 + 12, a0 = ((a - 0.5) * Math.PI) / 4, a1 = a0 + Math.PI / 4;
+    g.append(svg('path', { d: `M${p(r0, a0)}L${p(r1, a0)}A${r1} ${r1} 0 0 1 ${p(r1, a1)}L${p(r0, a1)}A${r0} ${r0} 0 0 0 ${p(r0, a0)}Z`,
+      fill: Av.hits(problem, a, b) ? '#f7941e' : '#1a222c', stroke: '#9aa7b4', 'stroke-width': 0.7 }));
+  }
+  g.append(svg('text', { x: 0, y: -38.5, 'text-anchor': 'middle', 'font-size': 8, fill: '#e6ebf0' }, 'N'));
+  return g;
+}
+
+const observations = (region) => region && el('p', link(region.obs, 'Recent observations'), el('span.mute', ' on the center’s own site. They are not in the public feed.'));
+
+export function dangerSheet({ zone, sample, product, failed, region, now = Date.now() }) {
+  if (sample) return openSheet(zone.name, el('div.box.bad', el('strong', 'Made-up sample'), 'avalanche.org could not be reached. Do not use this rating.'), link(region?.obs ?? Av.CENTER_URL, 'Open the avalanche center'));
+  const bands = BANDS_FT[zone.id], names = bands ? bandNames(bands) : ['Below treeline', 'Treeline', 'Alpine'];
+  const body = [];
+  if (failed) body.push(el('div.box.warn', 'The full forecast could not be loaded. Use the link below.'));
+  else if (!product) body.push(el('div.box.warn', el('strong', 'No forecast in the last 7 days'), 'No rating does not mean low danger.'));
+  else {
+    const live = !!product.expires && now < +product.expires;
+    if (!live) body.push(el('div.box.bad', el('strong', 'Expired'), `This expired ${dayTime(product.expires)}. Do not use it as today’s danger.`));
+    body.push(el('p.mute', `${product.type === 'summary' ? 'Conditions summary' : 'Forecast'} issued ${dayTime(product.issued)}${product.author ? ` by ${product.author}` : ''}. ${live ? `Good until ${dayTime(product.expires)}.` : ''}`));
+    if (product.today?.some(Boolean)) body.push(el('h3', 'Danger by elevation'), el('div.bands',
+      el('div.mute', el('span', ''), el('span', live ? 'Now' : 'Then'), el('span', product.tomorrow ? 'Next day' : '')),
+      [2, 1, 0].map((b) => el('div', el('span', names[b]), chip(product.today[b]), product.tomorrow ? chip(product.tomorrow[b]) : ''))));
+    else body.push(el('div.box.warn', el('strong', 'No danger rating issued'), 'This center published a summary without a rating. No rating does not mean low danger.'));
+    if (product.bottomLine) body.push(el('h3', 'Bottom line'), el('p', product.bottomLine));
+    if (product.problems.length) body.push(el('h3', 'Avalanche problems'), el('p.mute', 'Orange shows the aspects. Center of the circle is the highest ground.'));
+    for (const p of product.problems) body.push(el('div.box', el('div.prob', rose(p), el('div', el('strong', p.name),
+      el('div.mute', [p.likelihood && `Likelihood: ${p.likelihood}`, p.size.length && `Size: D${[...new Set(p.size)].join(' to D')}`].filter(Boolean).join(' · ')))),
+      p.text && el('details', el('summary', 'Forecaster’s notes'), el('p', p.text))));
+    if (product.discussion) body.push(el('details', el('summary', 'More discussion'), el('p', product.discussion)));
+  }
+  body.push(el('p', link(zone.link, `Read the full forecast (${zone.centerName || 'avalanche center'})`)), observations(region));
+  openSheet(zone.name, body);
+}
+
+function profile(route, marks) {
+  const s = route.samples, W = 340, H = 70, e = s.map((p) => p.elev * FT), lo = Math.min(...e), hi = Math.max(...e, lo + 1);
+  const x = (i) => (i / (s.length - 1)) * W, y = (v) => 62 - ((v - lo) / (hi - lo)) * 50;
+  const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': `Elevation profile, ${ft(lo)} to ${ft(hi)} feet` });
+  for (const { parts, color } of marks) for (const p of parts) g.append(svg('rect', { x: x(p.from), y: 0, width: Math.max(2, x(p.to) - x(p.from)), height: H, fill: color, 'fill-opacity': 0.35 }));
+  g.append(svg('polyline', { points: e.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' '), fill: 'none', stroke: '#ff453a', 'stroke-width': 1.8 }),
+    svg('text', { x: 2, y: 10, 'font-size': 10, fill: '#9aa7b4' }, `${ft(hi)} ft`), svg('text', { x: 2, y: 69, 'font-size': 10, fill: '#9aa7b4' }, `${ft(lo)} ft`));
+  return g;
+}
+
+/** Terrain flags for a route. They depend on the ground only, not on the forecast. */
+export function terrainFlags(route) {
+  const part = (key) => Plan.stretches(route.samples, route.spacing, (s) => s[key]), sum = (a) => a.reduce((t, p) => t + p.length, 0), out = [];
+  const add = (key, title, text, cls = 'warn') => { const parts = part(key); if (parts.length) out.push({ key, parts, title: `${title} · ${mi(sum(parts))}`, text, cls }); };
+  add('above', 'Avalanche slopes above you', 'Slopes of 30° or more stand above this part of the line and could reach it, even where the ground under you is flat. Screened from elevation only, out to about a mile.', 'bad');
+  add('drop', 'Steep drop below', 'You cross a slope of 30° or more that runs into ground of 50° or more. A slide or fall could carry you over it.');
+  add('ridge', 'Narrow ridge', 'The ground falls away at 35° or more on both sides. Watch for cornices.');
+  add('glacier', 'Glacier', 'The line crosses mapped glacier. Expect crevasses that the map does not show. Glacier travel needs its own training, gear and partners.');
+  return out;
+}
+
+export function lineSheet({ route, time, product, zone, bands, grid }) {
+  const { samples, spacing, stats } = route, up = Plan.climbTime(stats, settings().pace), body = [];
+  const ratings = Av.ratingsAt(product, time), flags = terrainFlags(route), problems = ratings ? Plan.problemStretches(samples, spacing, product, bands) : [];
+  body.push(el('p.mute', `If you start climbing ${dayTime(time)}. Move the slider on the map to change it.`));
+  body.push(profile(route, [{ parts: flags.find((f) => f.key === 'above')?.parts ?? [], color: '#ffd166' }, { parts: problems.flatMap((p) => p.parts), color: '#f7941e' }]));
+
+  body.push(el('h3', 'Danger on this line'));
+  if (ratings?.some(Boolean)) {
+    const used = [2, 1, 0].filter((b) => samples.some((s) => Av.bandOf(s.elev * FT, bands) === b));
+    body.push(el('div.bands', used.map((b) => el('div', el('span', bandNames(bands)[b]), chip(ratings[b]), el('span.mute', mi(Plan.lengthWhere(samples, spacing, (s) => Av.bandOf(s.elev * FT, bands) === b)))))));
+    if (time >= +product.expires) body.push(el('p.mute', 'This is the center’s outlook for the next day. Read the new forecast before you go.'));
+  } else body.push(el('div.box.warn', el('strong', 'No rating for this time'), `${zone?.name ?? 'This area'} has no danger rating that covers it. That does not mean low danger.`));
+
+  if (ratings) {
+    body.push(el('h3', 'Crosses forecast problems'));
+    for (const { problem, parts } of problems) body.push(el('div.box.warn', el('strong', `${problem.name} · ${mi(parts.reduce((a, p) => a + p.length, 0))}`),
+      parts.slice(0, 3).map((p) => el('span', `${p.aspects.join(', ')}-facing, ${Math.round(p.slope[0])}° to ${Math.round(p.slope[1])}°, ${ft(p.elev[0])} to ${ft(p.elev[1])} ft`)), parts.length > 3 && el('span.mute', `and ${parts.length - 3} more`)));
+    if (!problems.length) body.push(el('p', 'The line itself is not on 30° or steeper ground that the forecast names. Slopes above it may be. This is not a safety rating.'));
+  }
+
+  body.push(el('h3', 'Terrain flags'));
+  for (const f of flags) body.push(el(`div.box.${f.cls}`, el('strong', f.title), el('span', f.text)));
+  body.push(el('p.mute', flags.length ? 'Yellow on the map marks slopes above you. Orange marks forecast problems.' : 'None found. That is not a safety rating.'));
+
+  body.push(el('h3', 'Weather on the line'));
+  if (!grid) body.push(el('p.mute', 'No weather loaded for this area.'));
+  else {
+    if (grid.sample) body.push(el('div.box.bad', el('strong', 'Made-up sample weather'), 'Open-Meteo could not be reached.'));
+    const top = samples.reduce((b, s, i) => (s.elev > samples[b].elev ? i : b), 0);
+    const rows = [['Start', 0], ['Halfway', top >> 1], ['High point', top]].map(([name, i]) => {
+      const t = time + (up * i) / Math.max(1, samples.length - 1), h = grid.times.findLastIndex((x) => x <= t), s = samples[i];
+      if (h < 0 || t > grid.times.at(-1) + HOUR) return el('tr', el('td', name), el('td', { colSpan: 4 }, 'Beyond the forecast'));
+      const w = Wx.weatherAt(grid, h, s.lon, s.lat, s.elev);
+      return el('tr', el('td', name, el('div.mute', `${ft(s.elev * FT)} ft, ${clock(t)}`)), el('td', `${Math.round(w.temp)}°F`), el('td', `${Wx.compass(w.dir)} ${Math.round(w.wind)}`, el('div.mute', `gust ${Math.round(w.gust)}`)), el('td', inches(w.snow24)), el('td', `${Math.round(w.cloud)}%`));
+    });
+    body.push(el('table', el('thead', el('tr', ['', 'Temp', 'Wind mph', 'Snow 24 h', 'Cloud'].map((h) => el('th', h)))), el('tbody', rows)),
+      el('p.mute', 'Model weather for the wider area. Ridges are usually windier than this.'));
+  }
+  openSheet('Line check', body);
+}
+
+// ---- trip timeline ----
+const KEY = 'trip-v1', DEFAULTS = { pace: 'usual', drive: 60, buffer: 30 };
+export function settings() { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return DEFAULTS; } }
+
+export function timelineSheet({ route, time, now = Date.now() }) {
+  const draw = () => {
+    const set = settings(), s = route.samples[0], noon = Wx.alaskaMidnight(time) + 12 * HOUR, light = Plan.sun(noon, s.lon, s.lat);
+    const t = Plan.timeline(route.stats, light, set.pace, set), row = (cls, when, name, note) => el(`div${cls}`, el('b', clock(when)), el('div', name, el('span', note)));
+    const pick = (key, name, options) => {
+      const sel = el('select', { onchange: () => { try { localStorage.setItem(KEY, JSON.stringify({ ...settings(), [key]: key === 'pace' ? sel.value : +sel.value })); } catch { /* not saved */ } draw(); } }, options.map(([v, label]) => el('option', { value: v }, label)));
+      sel.value = set[key];
+      return el('label.set', name, sel);
+    };
+    const mins = [0, 15, 30, 45, 60, 75, 90, 105, 120, 150, 180, 240, 300, 360];
+    openSheet('Trip timeline', el('p.mute', `${at(noon, { weekday: 'long', month: 'long', day: 'numeric' })}, counted back from dark. Move the slider on the map to change the day.`),
+      t.darkStart && el('div.box.warn', el('strong', 'Not enough daylight'), `To finish on time you would start climbing before first light (${clock(light.dawn)}).`),
+      !t.darkStart && now > t.home && now < light.dusk && el('div.box.warn', el('strong', 'Too late for today'), 'The leave-home time has passed.'),
+      el('div.stops',
+        row('.key', t.home, 'Leave home by', `${span(set.drive * Plan.MIN)} drive. Check the road first.`),
+        row('', t.trailhead, 'At the trailhead by', '15 min to gear up and check beacons.'),
+        row('', t.start, 'Start climbing by', `${span(t.up)} up, no long breaks.`),
+        row('.turn', t.turn, 'Turn around by', 'Turn here wherever you are, summit or not.'),
+        row('', t.out, 'Back at the car by', `15 min at the top, about ${span(t.down - 15 * Plan.MIN)} down.`),
+        row('', t.dusk, 'Dark', `${span(set.buffer * Plan.MIN)} buffer before the end of civil twilight.`)),
+      el('p.mute', `First light ${clock(light.dawn)} · Sunrise ${clock(light.sunrise)} · Sunset ${clock(light.sunset)}. Mountains hide the sun earlier.`),
+      link('https://511.alaska.gov/', 'Alaska 511 road conditions'), el('h3', 'Your numbers'),
+      pick('pace', 'Pace', [['easy', 'Easy'], ['usual', 'Usual'], ['fast', 'Fast']]), pick('drive', 'Drive from home', mins.map((m) => [m, span(m * Plan.MIN)])),
+      pick('buffer', 'Buffer before dark', [0, 15, 30, 45, 60, 90].map((m) => [m, `${m} min`])),
+      el('p.mute', 'Assumes you go home the way you came. Times use the Munter method.'));
+  };
+  draw();
+}
+
+// ---- several models at one point ----
+export async function pointSheet({ lon, lat, metres }) {
+  const head = el('p.mute', `${lat.toFixed(3)}, ${lon.toFixed(3)} · ${ft(metres * FT)} ft`), title = 'Forecast at map center';
+  openSheet(title, head, el('p', 'Loading five weather models…'));
+  let days;
+  try { days = await Wx.loadPoint(lon, lat, metres); }
+  catch (e) { console.warn(e); return openSheet(title, head, el('div.box.warn', el('strong', 'Forecast unavailable'), 'Open-Meteo did not answer. Try again later.')); }
+  const r = ([a, b], unit) => (Math.round(a) === Math.round(b) ? `${Math.round(b)}${unit}` : `${Math.round(a)} to ${Math.round(b)}${unit}`);
+  openSheet(title, head, el('p', 'Ranges run from the lowest model to the highest. A wide range means less certainty.'), days.map((d) => el('div.box',
+    el('div.row', el('strong', at(d.time + 12 * HOUR, { weekday: 'long', month: 'short', day: 'numeric' })), el('span.mute', d.agree === 'One model' ? 'One model only' : `Models: ${d.agree.toLowerCase()}`)),
+    el('div', `Snow ${r(d.snow, ' in')} · Gusts ${d.gust ? r(d.gust, ' mph') : 'unknown'} · ${r([d.low, d.high], '°F')}`),
+    el('details', el('summary', 'Each model'), el('table', el('thead', el('tr', ['', 'Snow', 'Gust', 'Low / high'].map((h) => el('th', h)))),
+      el('tbody', d.rows.map((m) => el('tr', el('td', m.model), el('td', inches(m.snow)), el('td', m.gust === null ? '–' : `${Math.round(m.gust)} mph`), el('td', `${Math.round(m.low)} / ${Math.round(m.high)}°F`)))))))),
+    el('p.mute', 'Agree: snow within 2 in (or half the middle value) and gusts within 15 mph. Split: snow apart by 6 in or more, or gusts by 35 mph. RRFS is high resolution and covers about the first three days.'));
+}

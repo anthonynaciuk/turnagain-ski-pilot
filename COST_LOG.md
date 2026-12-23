@@ -36,6 +36,21 @@ Agent time: about 8 minutes. Outside services: $0.
 
 **Both rounds: about 101,000 output tokens, 21 minutes, $7.60.**
 
+## Round 3: Tier 1 features, Hatcher Pass and Thompson Pass (23 December 2026 UTC)
+
+| Piece | Output tokens | List price |
+|---|---:|---:|
+| Data for two new areas, reading the live feeds | 9,900 | $1.13 |
+| Avalanche, weather, timeline and terrain logic | 18,900 | $0.49 |
+| Screens (line check, timeline, forecast, onboarding) | 32,000 | $1.29 |
+| Tests, elevation tile fixes, visual checks | 22,800 | $1.90 |
+| Docs, commit, push (estimate) | 8,000 | $0.50 |
+| **Round 3** | **about 92,000** | **about $5.30** |
+
+Agent time: about 20 minutes. Outside services: $0. The cost of condensing the long session partway through is not in the log and is left out.
+
+**All three rounds: about 193,000 output tokens, 41 minutes, $12.90.**
+
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.
 - About $1.20 of "live feed testing" came from one 73-minute wait for an approval. The saved context expired and had to be stored again. The wait is left out of agent time.

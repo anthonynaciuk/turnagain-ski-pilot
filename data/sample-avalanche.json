@@ -1,19 +1,59 @@
 {
-  "type": "FeatureCollection",
-  "features": [{
-    "type": "Feature",
-    "id": 0,
-    "properties": {
-      "name": "Turnagain Pass (SAMPLE)",
-      "center_id": "SAMPLE",
-      "travel_advice": "Invented text for testing the layout. Not a forecast.",
-      "danger": "considerable",
-      "danger_level": 3,
-      "link": "https://www.cnfaic.org/",
-      "start_date": null,
-      "end_date": null,
-      "warning": { "product": null }
-    },
-    "geometry": { "type": "Polygon", "coordinates": [[[-149.5, 60.6], [-148.9, 60.6], [-148.9, 61.0], [-149.5, 61.0], [-149.5, 60.6]]] }
-  }]
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": 2815,
+   "properties": {
+    "name": "Turnagain Pass and Girdwood (SAMPLE)",
+    "center_id": "CNFAIC",
+    "travel_advice": "Invented text for testing the layout. Not a forecast.",
+    "danger": "considerable",
+    "danger_level": 3,
+    "link": "https://www.cnfaic.org/",
+    "start_date": null,
+    "end_date": null,
+    "warning": {
+     "product": null
+    }
+   },
+   "geometry": null
+  },
+  {
+   "type": "Feature",
+   "id": 2152,
+   "properties": {
+    "name": "Hatcher Pass (SAMPLE)",
+    "center_id": "HPAC",
+    "travel_advice": "Invented text for testing the layout. Not a forecast.",
+    "danger": "considerable",
+    "danger_level": 3,
+    "link": "https://www.cnfaic.org/",
+    "start_date": null,
+    "end_date": null,
+    "warning": {
+     "product": null
+    }
+   },
+   "geometry": null
+  },
+  {
+   "type": "Feature",
+   "id": 1610,
+   "properties": {
+    "name": "Intermountain (Thompson Pass) (SAMPLE)",
+    "center_id": "VAC",
+    "travel_advice": "Invented text for testing the layout. Not a forecast.",
+    "danger": "considerable",
+    "danger_level": 3,
+    "link": "https://www.cnfaic.org/",
+    "start_date": null,
+    "end_date": null,
+    "warning": {
+     "product": null
+    }
+   },
+   "geometry": null
+  }
+ ]
 }

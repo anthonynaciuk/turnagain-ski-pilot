@@ -27,6 +27,14 @@ The personal build can go directly on top of this pilot, without Tier 1. If Tier
 
 One round of phone feedback cost about 65% of the original pilot ($3.00 on top of $4.60). That fits the 1.5 to 3 times range above, so the totals stay as they are. Expect more than one such round per tier.
 
+## Round 3 check: the estimate was too high
+
+Round 3 built most of Tier 1 (all but saved and offline maps) for about **$5.30**. Those screens were estimated at 6.7 units, or $46 to $92 with review rounds. Even without that margin ($31), the actual was about a sixth.
+
+Why: the pilot unit included one-time setup, and my units per screen were guesses that ran high. What the $5.30 leaves out: your review, a real-phone check of this version, and fixes after skiing with it. I would now expect Tier 2 and the personal build to land **well under** the table above, but I would not quote a new figure until your feedback on this round is in.
+
+**Size of the bigger area:** Hatcher Pass adds 2.0 MB and Thompson Pass 0.9 MB, each downloaded only when you go there. Corrected elevation tiles add 13.5 MB to the site, fetched one tile at a time in place of the AWS ones. Hosting stays $0.
+
 ## What does not scale from the pilot
 
 | Item | Why it breaks the trend | Cost |
@@ -38,9 +46,9 @@ One round of phone feedback cost about 65% of the original pilot ($3.00 on top o
 | Base map beyond Turnagain | Creeks, trails and names for this area are about 0.6 MB of plain files. A state or country needs a tiled map file, which can be built free from OpenStreetMap and stored on Cloudflare R2 | $0 to a few dollars a month at small scale. A hosted map service would charge by use |
 | Tree cover beyond Turnagain | 1.6 MB here, prepared from 1 GB of source data. Grows with area and has to be cut into tiles | Processing time, then storage as above |
 | Trail gaps | Popular ski lines are often not in OpenStreetMap. Someone has to add them | Your time, or users' |
-| Elevation tiles | Free public bucket with no uptime promise. Offline maps at scale should use our own copy | $0 now, a few dollars a month later |
+| Elevation tiles | Free public bucket with no uptime promise, and wrong in places: 38 tiles had to be replaced here. Every new area needs that check. Offline maps at scale should use our own copy | $0 now, a few dollars a month later |
 | App stores | Only if you want a store listing. The web app needs none | Google $25 once, Apple $99 a year, plus a cut of sales (Apple 15% under its small business program) |
-| Avalanche detail | The public feed has one rating per day. Elevation bands, problems and observations need the centers' agreement, and their terms ask that nothing change the forecast's meaning | A conversation, not code |
+| Avalanche detail | Elevation bands and problems turned out to be in the public feed and are built. Observations are not public. The centers' terms ask that nothing change the forecast's meaning | A conversation, not code |
 | Safety and liability | Route suggestions in avalanche terrain need expert review, clear terms and probably insurance before strangers use them | Quote needed |
 | Field checking | Someone has to ski the lines and compare. It grows with each region | Your time |
 
