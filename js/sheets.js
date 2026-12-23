@@ -117,6 +117,8 @@ export function lineSheet({ route, time, product, zone, bands, grid }) {
       const w = Wx.weatherAt(grid, h, s.lon, s.lat, s.elev);
       return el('tr', el('td', name, el('div.mute', `${ft(s.elev * FT)} ft, ${clock(t)}`)), el('td', `${Math.round(w.temp)}°F`), el('td', `${Wx.compass(w.dir)} ${Math.round(w.wind)}`, el('div.mute', `gust ${Math.round(w.gust)}`)), el('td', inches(w.snow24)), el('td', `${Math.round(w.cloud)}%`));
     });
+    const peak = time + up, h = grid.times.findLastIndex((x) => x <= peak), sky = peak <= grid.times.at(-1) + HOUR && h >= 0 && Wx.weatherAt(grid, h, samples[top].lon, samples[top].lat).cloud;
+    if (sky !== false) body.push(el(`div.box${Wx.isClear(sky) ? '' : '.warn'}`, el('div.row', el('strong', 'Clear sky at the high point?'), el('strong', Wx.isClear(sky) ? 'Yes' : 'No')), el('span.mute', `${Math.round(sky)}% cloud at ${clock(peak)}. Under 50% counts as clear.`)));
     body.push(el('table', el('thead', el('tr', ['', 'Temp', 'Wind mph', 'Snow 24 h', 'Cloud'].map((h) => el('th', h)))), el('tbody', rows)),
       el('p.mute', 'Model weather for the wider area. Ridges are usually windier than this.'));
   }

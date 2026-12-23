@@ -24,9 +24,14 @@ async function open({ endsIn = 20, ack = true, liveDanger = false, fail = false 
   });
   await page.route('https://api.open-meteo.com/**', (r) => {
     if (fail) return r.abort();
-    const q = new URL(r.request().url()).searchParams, n = q.get('latitude').split(',').length, models = q.get('models')?.split(','), hours = models ? 144 : 168;
-    const t0 = Math.floor((Date.now() - 9 * 36e5) / 864e5) * 86400 + 9 * 3600 - (models ? 0 : 86400), time = Array.from({ length: hours }, (_, i) => t0 + i * 3600);
-    const value = { cloud_cover: 40, snowfall: 0.1, temperature_2m: 20, wind_speed_10m: 15, wind_gusts_10m: 30, wind_direction_10m: 90 };
+    const q = new URL(r.request().url()).searchParams, n = q.get('latitude').split(',').length, models = q.get('models')?.split(','), past = +(q.get('past_days') ?? 0), hours = 144 + past * 24;
+    const t0 = Math.floor((Date.now() - 9 * 36e5) / 864e5) * 86400 + 9 * 3600 - past * 86400, time = Array.from({ length: hours }, (_, i) => t0 + i * 3600);
+    const lats = q.get('latitude').split(',').map(Number), lons = q.get('longitude').split(',').map(Number);
+    if (q.get('hourly') === 'cloud_cover,precipitation') { // a storm in the west that has cleared Valdez by day four
+      return r.fulfill({ headers: cors, json: lats.map((la, i) => { const west = Math.max(0, Math.min(1, (-146.6 - lons[i]) / 1.4)), wet = la < 61.3 ? 0.06 * west : 0;
+        return { elevation: 0, hourly: { time, cloud_cover: time.map((_, k) => (k < 72 ? 90 : 95 * west)), precipitation: time.map((_, k) => (k < 72 ? 0 : wet)) } }; }) });
+    }
+    const value = { precipitation: 0, cloud_cover: 40, snowfall: 0.1, temperature_2m: 20, wind_speed_10m: 15, wind_gusts_10m: 30, wind_direction_10m: 90 };
     const hourly = { time };
     for (const v of q.get('hourly').split(',')) for (const [k, m] of (models ?? ['']).entries()) hourly[models ? `${v}_${m}` : v] = time.map((_, i) => (m.startsWith('ncep') && i > 70 ? null : value[v] * (1 + k * 0.3)));
     r.fulfill({ headers: cors, json: n > 1 ? Array.from({ length: n }, () => ({ elevation: 400, hourly })) : { elevation: 400, hourly } });
@@ -56,13 +61,14 @@ const scenarios = {
   async plan() {
     const p = await open();
     assert.equal(await p.textContent('#danger'), 'High danger');
-    assert.match(await p.textContent('#wx-now'), /^40% cloud/);
+    assert.match(await p.textContent('#wx-now'), /^Clear · 40% cloud/);
+    assert.equal(await p.getAttribute('[data-wx=cloud]', 'aria-pressed'), 'false', 'no cloud shading at line level');
     const r = await route(p, 'pastoral', [-149.222, 60.779], [-149.1727, 60.7327]);
     assert.match(r.warn, /Avalanche slopes stand above/);
     await settle(p); await shot(p, 'route');
     await p.click('#b-check');
     const line = await sheet(p);
-    for (const w of ['Danger on this line', 'High', 'Storm Slab', 'Avalanche slopes above you', 'High point', '°F']) assert.ok(line.toLowerCase().includes(w.toLowerCase()), `line check lacks ${w}`);
+    for (const w of ['Danger on this line', 'High', 'Storm Slab', 'Avalanche slopes above you', 'High point', '°F', 'Clear sky at the high point?', '40% cloud']) assert.ok(line.toLowerCase().includes(w.toLowerCase()), `line check lacks ${w}`);
     await shot(p, 'line');
     await p.click('#s-close');
     await p.click('#b-time');
@@ -99,6 +105,29 @@ const scenarios = {
     await shot(p, 'point');
     return p;
   },
+  async regional() {
+    const p = await open(), tags = () => p.evaluate(() => window.__map.queryRenderedFeatures({ layers: ['area-name'] }).map((f) => `${f.properties.name}: ${f.properties.sky}`).sort());
+    await p.click('[data-wx=cloud]');
+    await p.waitForTimeout(1200); await settle(p);
+    assert.ok(await p.evaluate(() => window.__map.getZoom()) < 6.6);
+    assert.deepEqual(await tags(), ['Hatcher Pass: Cloudy', 'Thompson Pass: Cloudy', 'Turnagain Pass: Cloudy']);
+    await shot(p, 'sky-today');
+    await p.click('#days span:nth-child(5)');
+    await p.waitForTimeout(500); await settle(p);
+    assert.match(await p.textContent('#when'), /12 PM/);
+    assert.deepEqual(await tags(), ['Hatcher Pass: Cloudy', 'Thompson Pass: Clear', 'Turnagain Pass: Stormy']);
+    await shot(p, 'sky-weekend');
+    // the picture itself: bright over Turnagain, dark over Thompson
+    const t = await p.evaluate(() => window.__map.project([-145.72, 61.13]));
+    await p.touchscreen.tap(t.x, t.y);
+    await p.waitForFunction(() => document.querySelector('#region').value === 'thompson');
+    await p.waitForTimeout(500);
+    assert.equal(await p.isHidden('#sky-legend'), true);
+    assert.match(await p.textContent('#when'), /12 PM/, 'the picked time is kept');
+    await p.selectOption('#region', 'all');
+    await p.waitForFunction(() => window.__map.getZoom() < 6.6);
+    return p;
+  },
   async expired() {
     const p = await open({ endsIn: -1 });
     await p.waitForFunction(() => /expired/i.test(document.querySelector('#danger').textContent));
@@ -110,6 +139,8 @@ const scenarios = {
     const p = await open({ fail: true });
     assert.match(await p.textContent('#danger'), /^SAMPLE, not a forecast/);
     assert.match(await p.textContent('#wx-now'), /^SAMPLE/);
+    await p.click('[data-wx=cloud]');
+    await p.waitForFunction(() => /^SAMPLE/.test(document.querySelector('#wx-now').textContent));
     return p;
   },
   async safety() {

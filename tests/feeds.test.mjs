@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as A from '../js/avalanche.js';
 import * as Wx from '../js/weather.js';
-import { BANDS_FT, REGIONS, regionAt } from '../js/regions.js';
+import { BANDS_FT, MAP_BOUNDS, REGIONS, middle, regionAt } from '../js/regions.js';
 
 const file = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 const zone = (props, geometry, id = 1) => ({ type: 'Feature', id, properties: { name: 'Turnagain Pass', danger_level: 3, start_date: '2026-12-22T16:00:00', end_date: '2026-12-23T16:00:00', ...props }, geometry });
@@ -114,4 +114,18 @@ test('a model that stops early is left out of later days', () => {
   const d = Wx.parsePoint({ hourly: h });
   assert.deepEqual(d.map((x) => x.rows.length), [2, 1]);
   assert.equal(d[0].midSnow, 24);
+});
+test('regional sky: one request for the grid and the three areas, one clear-or-cloudy rule', () => {
+  const places = REGIONS.map(middle), geo = Wx.skyGrid(MAP_BOUNDS, places), q = new URL(Wx.gridUrl(geo)).searchParams;
+  assert.equal(q.get('latitude').split(',').length, 113);
+  assert.equal(q.get('hourly'), 'cloud_cover,precipitation');
+  assert.equal(q.get('past_days'), '0');
+  const j = Wx.sampleGrid(geo, now);
+  const set = (i, cloud, rain) => { j[i].hourly.cloud_cover.fill(cloud); j[i].hourly.precipitation.fill(rain); };
+  set(110, 95, 0.05); set(111, 95, 0); set(112, 5, 0);
+  const g = Wx.parseGrid(j, geo);
+  assert.equal(g.first, 0);
+  assert.equal(g.times.length, 144);
+  assert.deepEqual(Wx.skyAt(g, 90), ['Stormy', 'Cloudy', 'Clear']);
+  assert.deepEqual([49, 50].map(Wx.isClear), [true, false]);
 });

@@ -13,6 +13,10 @@ export const REGIONS = [
     obs: 'https://alaskasnow.org/valdez-observations/#/view/observations' }
 ];
 export const BANDS_FT = { 2815: [1000, 2500], 2816: [1000, 2500], 2152: [2500, 3500], 1609: [1500, 3000], 1610: [2000, 4000], 1611: [2000, 4000] };
-export const MAP_BOUNDS = [[-150.4, 60.3], [-145, 62.2]];
+export const MAP_BOUNDS = [[-152.6, 58.8], [-142.4, 63.7]];
+export const REGIONAL = 9.5; // below this zoom you are choosing an area, not drawing a line
+export const ALL_VIEW = [[-149.75, 60.7], [-145.6, 61.85]];
+export const middle = ({ bounds: [w, s, e, n] }) => [(w + e) / 2, (s + n) / 2];
+export const TOWNS = { Anchorage: [-149.9, 61.218], Palmer: [-149.113, 61.6], Valdez: [-146.348, 61.131], Glennallen: [-145.546, 62.109], Seward: [-149.442, 60.104], Cordova: [-145.757, 60.543] };
 export const inside = ([w, s, e, n], lon, lat) => lon >= w && lon <= e && lat >= s && lat <= n;
 export const regionAt = (lon, lat) => REGIONS.find((r) => inside(r.bounds, lon, lat));

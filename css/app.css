@@ -20,10 +20,13 @@ header > * { pointer-events: auto; }
 .toggles button { height: 40px; padding: 0 16px; border: 1px solid transparent; border-radius: 20px; background: none; color: var(--mute); }
 .toggles button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
 
-#legend { position: absolute; z-index: 1; right: 12px; top: 124px; padding: 8px 9px; background: var(--glass); border: 1px solid var(--line); border-radius: 12px; font-size: 11px; color: var(--mute); display: grid; gap: 3px; pointer-events: none; }
+#legend, #sky-legend { position: absolute; z-index: 1; right: 12px; top: 124px; padding: 8px 9px; background: var(--glass); border: 1px solid var(--line); border-radius: 12px; font-size: 11px; color: var(--mute); display: grid; gap: 3px; pointer-events: none; }
 #legend b { font-weight: 400; font-size: 10px; letter-spacing: 0.04em; }
-#legend span { display: flex; align-items: center; gap: 6px; }
-#legend i { width: 9px; height: 9px; border-radius: 2px; }
+#legend span, #sky-legend span { display: flex; align-items: center; gap: 6px; }
+#legend i, #sky-legend i { width: 9px; height: 9px; border-radius: 2px; }
+#sky-legend .clear { background: #2f3134; border: 1px solid var(--mute); }
+#sky-legend .cloud { background: #e8edf3; }
+#sky-legend .wet { background: #507de1; }
 #busy { position: absolute; z-index: 2; left: 50%; top: 40%; transform: translate(-50%, -50%); padding: 10px 16px; background: var(--glass); border: 1px solid var(--line); border-radius: 20px; }
 
 #panel { position: relative; z-index: 2; padding: 10px 16px max(10px, env(safe-area-inset-bottom)); background: #0d1218; border-top: 1px solid var(--line); display: grid; gap: 8px; }
@@ -34,7 +37,7 @@ header > * { pointer-events: auto; }
 #r-warn { margin: 0; padding: 7px 11px; border: 1px solid var(--route); border-radius: 10px; color: #ffb4ae; }
 #wx { border-top: 1px solid var(--line); padding-top: 8px; }
 #days { position: relative; height: 16px; margin-top: 4px; font-size: 11px; color: var(--mute); }
-#days span { position: absolute; padding-left: 4px; border-left: 1px solid var(--line); }
+#days span { cursor: pointer; line-height: 16px;  position: absolute; padding-left: 4px; border-left: 1px solid var(--line); }
 #hour { display: block; width: 100%; height: 36px; margin: 0; background: none; appearance: none; touch-action: pan-y; }
 #hour::-webkit-slider-runnable-track { height: 2px; background: rgba(255, 255, 255, 0.28); }
 #hour::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -10px; border-radius: 50%; background: var(--bg); border: 2px solid var(--accent); }

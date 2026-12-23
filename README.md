@@ -17,9 +17,10 @@ A phone-first ski touring planner for Turnagain Pass, Hatcher Pass and Thompson 
 | Slope angle, 27° to 50°+ | Computed in the browser from AWS Terrain Tiles at about 9 m per pixel. Zoomed out, each pixel shows the steepest ground it covers |
 | Three areas, one map | Relief, contours and slope angle scroll across all of it. Trails, names, trees and weather exist only inside the three marked areas and load when you go there |
 | Avalanche forecast | avalanche.org feed for the zone under the map: danger by elevation, problems by aspect and elevation, bottom line, next-day outlook. Expired, undated or missing ratings are marked. Observations are a link to each center |
-| Clouds, new snow, wind, 6 days | Open-Meteo, hourly, 25 points per area, kept for one hour |
+| Where to ski: regional clouds, 6 days | Zoomed out, all three areas at once: dark is clear, white is cloud, blue is snow or rain, and each area is tagged Clear, Cloudy or Stormy at the slider's hour. Tap a day to jump to noon. Open-Meteo, 113 points about 35 miles apart. Not drawn when zoomed in |
+| New snow and wind, 6 days | Open-Meteo, hourly, 25 points per area, kept for one hour |
 | Point forecast | ECMWF, GFS, ICON, GEM and RRFS side by side, with agree / mixed / split |
-| Line check | Danger, forecast problems the line crosses, terrain flags and weather at the time on the slider |
+| Line check | Clear sky yes or no, danger, forecast problems the line crosses, terrain flags and weather at the time on the slider |
 | Terrain flags | Avalanche slopes above, steep drop below, narrow ridge, glacier. From elevation and the map only |
 | Trip timeline | Counts back from dark: leave home, start, turn around, back at the car |
 | Safety notes | Survival, avalanche and glacier, each acknowledged before first use |
@@ -43,9 +44,9 @@ Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where th
 
 ## Test status (23 December 2026 UTC)
 
-- 41 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
+- 42 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
 - avalanche.org: **tested live** in the browser for all three areas.
-- Open-Meteo: the new snow, wind and five-model requests are **untested live**. The shared address used for building was over the free daily limit, so they were tested with made-up answers in the documented format. If weather says SAMPLE on your phone, that fetch is failing.
+- Open-Meteo: the regional cloud, snow, wind and five-model requests are **untested live**. The shared address used for building was over the free daily limit, so they were tested with made-up answers in the documented format. If weather says SAMPLE on your phone, that fetch is failing.
 - This version has only been checked in desktop Chromium emulating a phone.
 
 ## Known limits
@@ -54,7 +55,8 @@ Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where th
 - **Thompson Pass has only two named trails** in OpenStreetMap. Elsewhere the router finds its own way.
 - "Slopes above" is a screen: 30° to 60° ground facing the line, 20° or more up from it, within about a mile. It is not a runout model and can miss or over-call.
 - **Elevation fixes.** The AWS tiles have false cliffs, mostly north of Hatcher Pass. 38 tiles inside the three areas are replaced with USGS data (`tools/data/mkdem.py`). Outside the three areas nothing was checked, so slope colors there can be wrong.
-- Not built: saved lines and offline maps.
+- Clear means under 50% total cloud. Stormy means 0.02 in or more of water in the hour. Both cutoffs are first guesses.
+- Not built: saved lines, offline maps and go alerts. When alerts are built, `isClear` in `js/weather.js` is the clear-sky input.
 - **Trails are only as good as OpenStreetMap.** Mapped here: Tincan, Center Ridge, Blue Diamond, Johnson Pass and the Turnagain Pass Trail (which serves Eddie's). No ski trail is mapped up Sunburst, Magnum, Cornbiscuit, Pastoral or Seattle Ridge, so the router finds its own way there. Some creeks are drawn coarsely.
 - Tree cover comes from satellite estimates. It can miss alders and brush under snow.
 - The elevation data has a few small ring-shaped flaws near Eddie's that show as false steep spots.

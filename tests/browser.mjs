@@ -34,7 +34,7 @@ await page.waitForFunction(() => /ft up|No track|Could not/.test(document.queryS
 const title = await page.textContent('#r-title');
 step(`route: ${title} | ${await page.textContent('#r-text')} | ${await page.textContent('#r-warn')}`);
 assert.match(title, /ft up/);
-await page.click('[data-wx=cloud]'); await idle(); await page.waitForTimeout(400);
+await idle(); await page.waitForTimeout(400);
 await page.screenshot({ path: `${out}/3-route.png` });
 await page.click('#danger'); await page.screenshot({ path: `${out}/4-danger.png` }); await page.click('#s-close');
 await page.click('#clear');

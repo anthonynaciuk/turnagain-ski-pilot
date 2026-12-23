@@ -19,13 +19,14 @@
   </div>
   <div class="toggles" role="group" aria-label="Layers">
     <button id="t-slope" type="button" aria-pressed="true">Slope</button>
-    <button data-wx="cloud" type="button" aria-pressed="true">Clouds</button>
+    <button data-wx="cloud" type="button" aria-pressed="false">Clouds</button>
     <button data-wx="snow" type="button" aria-pressed="false">Snow</button>
     <button data-wx="wind" type="button" aria-pressed="false">Wind</button>
   </div>
 </header>
 
 <aside id="legend" aria-label="Slope angle legend, degrees"><b>SLOPE°</b></aside>
+<aside id="sky-legend" aria-label="Cloud legend" hidden><span><i class="clear"></i>Clear</span><span><i class="cloud"></i>Cloud</span><span><i class="wet"></i>Snow or rain</span></aside>
 <div id="busy" role="status" hidden></div>
 
 <section id="panel">

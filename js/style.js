@@ -1,5 +1,6 @@
 // The base map: relief, forest, contours, water, roads, trails, symbols and names.
 import { SLOPE_CLASSES, BASE_Z } from './terrain.js';
+import { REGIONAL } from './regions.js';
 
 const FONT = ['Roboto', 'Inter', 'sans-serif'];
 const HALO = { 'text-color': '#fff', 'text-halo-color': '#0b1016', 'text-halo-width': 1.8 };
@@ -15,7 +16,7 @@ const text = (id, source, filter, size, paint = HALO, layout = {}, more = {}) =>
 const lineName = (id, source, filter, minzoom, paint) => text(id, source, filter, zoom(12, 10.5, 15, 13), paint,
   { 'text-field': ['get', 'name'], 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-letter-spacing': 0.04 }, { minzoom });
 
-export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, areas, empty }) {
+export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, skyCanvas, skyCorners, areas, empty }) {
   return {
     version: 8,
     sources: {
@@ -24,6 +25,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, ar
       contours: { type: 'vector', tiles: [contourUrl], minzoom: 9, maxzoom: 15, bounds },
       slope: { type: 'raster', tileSize: 256, minzoom: 11, maxzoom: BASE_Z, tiles: ['slope://{z}/{x}/{y}'], bounds },
       weather: { type: 'canvas', canvas: wxCanvas, coordinates: wxCorners, animate: false },
+      sky: { type: 'canvas', canvas: skyCanvas, coordinates: skyCorners, animate: false },
       wind: { type: 'geojson', data: empty },
       areas: { type: 'geojson', data: areas },
       flags: { type: 'geojson', data: empty },
@@ -43,6 +45,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, ar
       // The forest tint is added here once the tree data has loaded.
       { id: 'water', type: 'fill', source: 'water', filter: kind('water'), paint: { 'fill-color': '#1d3a4d' } },
       { id: 'weather', type: 'raster', source: 'weather', paint: { 'raster-fade-duration': 0 } },
+      { id: 'sky', type: 'raster', source: 'sky', maxzoom: REGIONAL, layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(REGIONAL - 0.6, 1, REGIONAL, 0) } },
       { id: 'slope', type: 'raster', source: 'slope', paint: { 'raster-opacity': 0.5, 'raster-resampling': 'nearest', 'raster-fade-duration': 0 } },
       { id: 'contour', type: 'line', source: 'contours', 'source-layer': 'contours', filter: ['==', ['get', 'level'], 0],
         paint: { 'line-color': '#e6ebf0', 'line-width': 0.6, 'line-opacity': zoom(11, 0.24, 13, 0.36, 15, 0.45) } },
@@ -78,8 +81,12 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, ar
       text('land-name', 'places', kind('land'), 11, { ...HALO, 'text-color': '#d5dce3' }, {}, { minzoom: 11.5 }),
       text('town-name', 'places', kind('town'), 13),
       text('pass-name', 'places', kind('pass'), 13, HALO, {}, { minzoom: 10 }),
-      { id: 'area-name', type: 'symbol', source: 'areas', filter: ['==', ['geometry-type'], 'Point'], maxzoom: 10,
-        layout: { 'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': 15, 'text-allow-overlap': true }, paint: { ...HALO, 'text-color': '#8fd3ff' } },
+      { id: 'city', type: 'symbol', source: 'areas', filter: ['has', 'town'], maxzoom: 10,
+        layout: { 'text-field': ['get', 'town'], 'text-font': FONT, 'text-size': 12, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.4, 'text-padding': 1 }, paint: { ...HALO, 'text-halo-width': 2 } },
+      { id: 'area-name', type: 'symbol', source: 'areas', filter: ['has', 'sky'], maxzoom: 10,
+        layout: { 'text-field': ['format', ['get', 'name'], {}, ['case', ['==', ['get', 'sky'], ''], '', ['concat', '\n', ['get', 'sky']]],
+          { 'font-scale': 1.25, 'text-color': ['match', ['get', 'sky'], 'Clear', '#ffe04a', 'Stormy', '#a9c4ff', '#fff'] }],
+        'text-font': FONT, 'text-size': 15, 'text-allow-overlap': true, 'text-ignore-placement': false, 'text-padding': 6 }, paint: { ...HALO, 'text-color': '#8fd3ff', 'text-halo-width': 2.4 } },
       text('peak-name', 'places', kind('peak'), zoom(11, 11, 14, 13), HALO, { 'icon-image': 'peak', 'text-anchor': 'top', 'text-offset': [0, 0.5] }, { minzoom: 10 })
     ]
   };

@@ -49,7 +49,11 @@ Agent time: about 8 minutes. Outside services: $0.
 
 Agent time: about 20 minutes. Outside services: $0. The cost of condensing the long session partway through is not in the log and is left out.
 
-**All three rounds: about 193,000 output tokens, 41 minutes, $12.90.**
+## Round 4: regional clouds (23 December 2026 UTC)
+
+About 24,000 output tokens, $1.30 and 5 minutes of agent time, including docs and push. Outside services: $0.
+
+**All four rounds: about 217,000 output tokens, 46 minutes, $14.20.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

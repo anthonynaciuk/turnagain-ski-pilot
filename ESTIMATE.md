@@ -41,7 +41,7 @@ Why: the pilot unit included one-time setup, and my units per screen were guesse
 |---|---|---|
 | Backend for saved lines and alerts | The pilot has none. Alerts need a scheduled job, a database, logins and push delivery, plus upkeep every month after launch. Saved lines alone can live on the phone for $0 | $0 to start on Cloudflare's free tier, then $5 a month minimum |
 | Weather, commercial use | Open-Meteo's free tier is non-commercial. Ads, subscriptions or a paid app need a plan | Conflicting sources: $29 a month (2023 post) or from €99 a month (2026 post). Check open-meteo.com/en/pricing |
-| Weather, volume | Each load may count as up to 25 calls against roughly 10,000 a day. That limit is per internet address, so phones are fine, but one alert server is not unless it shares results | $0 with caching |
+| Weather, volume | The regional view counts as up to 113 calls and each area as 25, against roughly 10,000 a day. That limit is per internet address, so phones are fine, but one alert server is not unless it shares results | $0 with caching |
 | Hosting | GitHub Pages has a soft limit of 100 GB a month and does not allow running a commercial service. Cloudflare serves static files free and unmetered | $0 |
 | Base map beyond Turnagain | Creeks, trails and names for this area are about 0.6 MB of plain files. A state or country needs a tiled map file, which can be built free from OpenStreetMap and stored on Cloudflare R2 | $0 to a few dollars a month at small scale. A hosted map service would charge by use |
 | Tree cover beyond Turnagain | 1.6 MB here, prepared from 1 GB of source data. Grows with area and has to be cut into tiles | Processing time, then storage as above |
