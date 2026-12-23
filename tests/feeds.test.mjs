@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as A from '../js/avalanche.js';
 import * as Wx from '../js/weather.js';
-import { BANDS_FT, MAP_BOUNDS, REGIONS, middle, regionAt } from '../js/regions.js';
+import { AREA, BANDS_FT, MAP_BOUNDS, REGIONS, cellsIn, inArea, middle, regionAt } from '../js/regions.js';
 
 const file = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 const zone = (props, geometry, id = 1) => ({ type: 'Feature', id, properties: { name: 'Turnagain Pass', danger_level: 3, start_date: '2026-12-22T16:00:00', end_date: '2026-12-23T16:00:00', ...props }, geometry });
@@ -61,6 +61,12 @@ test('newest published forecast for the right zone', () => {
   assert.equal(A.pickProduct(list, 5).id, 2);
   assert.equal(A.pickProduct(list, 9), undefined);
 });
+test('one area holds all three passes and the ground between them', () => {
+  for (const { bounds: [w, s, e, n] } of REGIONS) assert.ok(inArea(w, s) && inArea(e, n));
+  assert.ok(inArea(-147.5, 61.3) && !inArea(-149.9, 61.2));
+  assert.deepEqual(cellsIn(AREA.map((v, i) => v + (i < 2 ? 1e-6 : -1e-6))).length, 117);
+  assert.ok(cellsIn([-149.2, 60.78, -149.15, 60.8]).length <= 2);
+});
 test('areas: centers are inside, places in between are not', () => {
   assert.equal(regionAt(-149.31, 61.77).id, 'hatcher');
   assert.equal(regionAt(-145.73, 61.13).id, 'thompson');
@@ -79,11 +85,10 @@ test('24 hour snow is the sum of the last 24 hours', () => {
   assert.equal(g.v.snow24[30][3], 6);
   assert.equal(Wx.weatherAt(g, 30, -149.2, 60.8).snow24, 6);
 });
-test('wind arrows thin out evenly: 1, then 9, then all 25', () => {
-  const geo = Wx.gridFor([-149.5, 60.6, -148.9, 60.97]), row = geo.points.map(() => 10);
+test('wind arrows thin out evenly', () => {
+  const geo = Wx.areaGrid(AREA), row = geo.points.map(() => 10);
   const ranks = Wx.windArrows({ geo, v: { dir: [row], gust: [row] } }, 0).features.map((f) => f.properties.rank);
-  assert.deepEqual([0, 1, 2].map((k) => ranks.filter((r) => r <= k).length), [1, 9, 25]);
-  assert.equal(ranks[12], 0);
+  assert.deepEqual([0, 1, 2].map((k) => ranks.filter((r) => r <= k).length), [15, 63, 247]);
 });
 test('temperature falls with height; wind direction averages across north', () => {
   const j = Wx.sampleGrid(geo, now);

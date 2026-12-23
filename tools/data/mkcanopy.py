@@ -1,31 +1,21 @@
-import rasterio,numpy as np,math,sys,json
-from rasterio.windows import Window
+# Tree cover per zoom-10 cell: the share of each zoom-13 elevation pixel under trees 3 m or taller, in 9 steps.
+# usage: mkcanopy.py <scratch> <repo>   Needs the Meta/WRI canopy tiles in <scratch>/chm.
+import sys, os, mercantile, numpy as np, rasterio
 from concurrent.futures import ProcessPoolExecutor
+from rasterio.windows import Window
 from PIL import Image
-# usage: mkcanopy.py <scratch> <repo> <region> W,S,E,N
-S,R,REG,BB=sys.argv[1:]; LW,LS,LE,LN=map(float,BB.split(','))
-import mercantile
-N=2**21
-X=lambda lo:(lo+180)/360*N
-Y=lambda la:(0.5-math.log((1+math.sin(math.radians(la)))/(1-math.sin(math.radians(la))))/(4*math.pi))*N
-x0,x1=int(X(LW)),int(X(LE)); y0,y1=int(Y(LN)),int(Y(LS)); W,H=x1-x0,y1-y0
-def qk(q):
-    x=y=0
-    for c in q: x=x*2+(int(c)&1); y=y*2+(int(c)>>1)
-    return x*4096,y*4096
-def job(a):
-    q,ry,n=a; tx,ty=qk(q); cx0,cx1=max(x0,tx),min(x1,tx+4096)
+from area import CELLS
+S, R = sys.argv[1:3]; OUT = f'{R}/data/trees'
+def cell(c):
+    x, y = c; q = mercantile.quadkey(x // 2, y // 2, 9); ox, oy = (x & 1) * 32768, (y & 1) * 32768; o = np.zeros((2048, 2048), 'u1')
     with rasterio.open(f'{S}/chm/{q}.tif') as d:
-        m=d.read(1,window=Window((cx0-tx)*16,(ry-ty)*16,(cx1-cx0)*16,n*16))
-    return cx0-x0,ry-y0,((m>=3)&(m<255)).reshape(n,16,cx1-cx0,16).mean((1,3)).astype('f4')
-if __name__=='__main__':
-    jobs=[]
-    for q in[mercantile.quadkey(t) for t in mercantile.tiles(LW,LS,LE,LN,9)]:
-        tx,ty=qk(q); a,b=max(y0,ty),min(y1,ty+4096)
-        jobs+=[(q,r,min(128,b-r)) for r in range(a,b,128)]
-    o=np.zeros((H,W),'f4')
-    with ProcessPoolExecutor(4) as p:
-        for x,y,m in p.map(job,jobs): o[y:y+m.shape[0],x:x+m.shape[1]]=m
-    np.save(f'{S}/{REG}/canopy.npy',o)
-    im=Image.fromarray((np.round(o*8)*31.875).astype('u1')).quantize(9); im.save(f'{R}/data/{REG}/canopy.png',optimize=True)
-    json.dump(dict(x=x0,y=y0,w=W,h=H),open(f'{S}/{REG}/canopy.json','w')); print(REG,W,H,x0,y0,'mean',o.mean())
+        for r in range(0, 2048, 128):
+            m = d.read(1, window=Window(ox, oy + r * 16, 32768, 2048))
+            o[r:r + 128] = np.round(((m >= 3) & (m < 255)).reshape(128, 16, 2048, 16).mean((1, 3), dtype='f4') * 8)
+    f = f'{OUT}/{x}-{y}.webp'
+    Image.fromarray((o * 31.875).astype('u1')).convert('RGB').save(f, lossless=True, quality=100, method=6)
+    return c, os.path.getsize(f)
+if __name__ == '__main__':
+    os.makedirs(OUT, exist_ok=True)
+    with ProcessPoolExecutor(4) as p: r = list(p.map(cell, CELLS))
+    print('trees', len(r), 'cells', round(sum(n for _, n in r) / 1e6, 1), 'MB, largest', max(n for _, n in r) // 1024, 'KB')

@@ -97,6 +97,23 @@ select.pill { background: var(--glass); max-width: 150px; flex: none; }
 .main { height: 48px; border: 0; border-radius: 24px; background: var(--accent); color: #08111a; font-size: 15px; font-weight: 500; }
 .end { margin-top: auto; display: grid; gap: 12px; }
 
+#coach { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
+#coach-hole { position: absolute; border: 2px solid var(--accent); }
+#coach-hole.dim { box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.62); }
+#coach-hole.none { inset: 0; border: 0; }
+#coach-arrow { position: absolute; width: 24px; height: 40px; }
+#coach-arrow svg { display: block; animation: nudge 1s ease-in-out infinite alternate; }
+#coach-arrow.down { transform: rotate(180deg); }
+@keyframes nudge { to { transform: translateY(-7px); } }
+@media (prefers-reduced-motion: reduce) { #coach-arrow svg { animation: none; } }
+#coach-card { position: absolute; width: min(330px, calc(100vw - 24px)); padding: 12px 16px 16px; display: grid; gap: 8px; background: #0d1218; border: 1px solid var(--accent); border-radius: 18px; pointer-events: auto; outline: none; font-size: 14px; }
+#coach-card h2 { margin: 0; font-size: 18px; font-weight: 500; }
+#coach-card p { margin: 0; }
+#coach-card .tap { color: var(--accent); font-size: 16px; font-weight: 500; }
+#coach-card .main { margin-top: 4px; }
+#coach-card .main:disabled { opacity: 0.4; }
+#coach-card .quit { border: 0; background: none; color: var(--mute); min-height: 32px; padding: 0 4px; }
+
 .pin { width: 18px; height: 18px; border-radius: 50%; background: var(--bg); border: 2px solid #fff; box-shadow: 0 0 0 2px var(--bg); }
 .pin.end { border-radius: 3px; background: var(--route); }
 .pin::before { content: ""; position: absolute; inset: -13px; }

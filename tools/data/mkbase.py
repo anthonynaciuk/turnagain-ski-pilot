@@ -1,68 +1,81 @@
-import pickle,json,sys,csv
-from shapely import from_wkb
-from shapely.geometry import box,mapping
-from shapely.ops import linemerge,unary_union
-# usage: mkbase.py <scratch> <repo> <region> W,S,E,N
-S,R,REG,BB=sys.argv[1:]; W,S0,E,N0=map(float,BB.split(',')); FT=3.28084
-B=box(W,S0,E,N0); import os; os.makedirs(f'{R}/data/{REG}',exist_ok=True)
+# Trails, roads, water, ice and names per zoom-10 cell, plus one light overview of the whole area for when you are zoomed out.
+# usage: mkbase.py <scratch> <repo>    Needs the Overture .pkl files and gnis.txt in <scratch>.
+import pickle, json, sys, csv, os, shutil, collections, mercantile
+from shapely import from_wkb, make_valid, STRtree
+from shapely.ops import unary_union
+from shapely.geometry import box, mapping, MultiPolygon, Point, Polygon
+from area import BOX, CELLS
+S, R = sys.argv[1:3]; FT = 3.28084; B = box(*BOX); OUT = f'{R}/data/ground'
+shutil.rmtree(OUT, ignore_errors=True); os.makedirs(OUT)
 def load(t):
-    for r in pickle.load(open(f'{S}/{REG}/{t}.pkl','rb')):
-        g=from_wkb(r['geometry'])
-        if g.intersects(B): yield (r['names'] or {}).get('primary'),r.get('subtype'),r.get('class'),g,r
-def rnd(c): return [rnd(x) for x in c] if isinstance(c[0],(list,tuple)) else [round(c[0],5),round(c[1],5)]
-def feat(g,**p):
-    m=mapping(g); m=dict(type=m['type'],coordinates=rnd(m['coordinates'])); return dict(type='Feature',properties={k:v for k,v in p.items() if v},geometry=m)
-def write(n,f):
-    s=json.dumps(dict(type='FeatureCollection',features=f),ensure_ascii=False,separators=(',',':')); open(f'{R}/data/{REG}/{n}.geojson','w').write(s); print(n,len(f),len(s)//1024,'KB')
-tol=0.00003
-# roads, trails, rail
-KIND={**dict.fromkeys(['trunk','primary','secondary'],'highway'),**dict.fromkeys(['path','footway','cycleway','bridleway','track','steps','pedestrian'],'trail'),'standard_gauge':'rail'}
-o=[]
-for n,st,c,g,r in load('segment'):
-    k=KIND.get(c,'road' if st=='road' else 'rail' if st=='rail' else None)
-    if k: o.append(feat(g.intersection(B).simplify(tol),name=n,kind=k))
-o=[f for f in o if 'Line' in f['geometry']['type']]
-write('roads',o)
-# water, ice
-o=[]
-for n,st,c,g,r in load('water'):
-    g=g.intersection(B)
-    if g.is_empty or st=='physical' : continue
-    if 'Line' in g.geom_type: o.append(feat(g.simplify(tol),name=n,kind='river' if c=='river' else 'stream'))
-    elif 'Polygon' in g.geom_type and g.area>2e-7: o.append(feat(g.simplify(tol),name=n,kind='water'))
-for n,st,c,g,r in load('land'):
-    if c=='glacier': o.append(feat(g.intersection(B).simplify(tol),name=n,kind='glacier'))
-write('water',o)
-# points
-pts=[]; seen=[]
-def add(n,kind,x,y,label=None,rank=5):
-    if not(W<x<E and S0<y<N0): return
-    if n and any(n==m and abs(x-a)<.02 and abs(y-b)<.02 for m,a,b in seen): return
-    seen.append((n,x,y)); pts.append(dict(type='Feature',properties={k:v for k,v in dict(name=n,kind=kind,label=label or n or '',rank=rank).items() if v!=''},geometry=dict(type='Point',coordinates=[round(x,5),round(y,5)])))
-for n,st,c,g,r in load('land'):
-    if c in('peak','saddle','ridge','cliff') and n:
-        p=g.representative_point(); e=r.get('elevation') or (4390/FT if n=='Tincan Peak' else None)
-        add(n,{'peak':'peak','saddle':'pass'}.get(c,'land'),p.x,p.y,f'{n}\n{round(e*FT):,}\u2032' if e else n,1 if c=='saddle' else 3)
-MAP={'parking':'parking','toilets':'toilets','camp_site':'camp','viewpoint':'view','information':None}
-lots=[]
-for n,st,c,g,r in load('infrastructure'):
-    p=g.centroid
-    if c=='parking':
-        near=[l for l in lots if abs(l[0]-p.x)<.0015 and abs(l[1]-p.y)<.0008]
-        if near and not n: continue
-        lots.append((p.x,p.y))
-    k=MAP.get(c)
-    if k and not(c=='viewpoint' and not n): add(n,k,p.x,p.y,rank=2 if n else 6)
-for n,st,c,g,r in load('land_use'):
-    if c=='camp_site': p=g.centroid; add(n,'camp',p.x,p.y)
-# USGS GNIS for named settlements, valleys, glaciers, campgrounds
-for r in csv.DictReader(open(S+'/gnis.txt',encoding='utf-8-sig'),delimiter='|'):
-    try: a,x=float(r['PRIM_LAT_DEC']),float(r['PRIM_LONG_DEC'])
-    except: continue
-    n,k=r['FEATURE_NAME'],r['FEATURE_CLASS']
-    if 'historical' in n or 'Census' in n: continue
-    kind={'Populated Place':'town','Glacier':'land','Valley':'land','Cape':'land','Summit':'peak'}.get(k) or ('camp' if 'Campground' in n else None)
-    if kind and not(kind=='peak' and any(m==n or (abs(a2-x)<.004 and abs(b2-a)<.002) for m,a2,b2 in seen)): 
-        e=r['ELEV_IN_FT']; add(n,kind,x,a,f'{n}\n{int(e):,}\u2032' if kind=='peak' and e else n,4)
-import collections; print(collections.Counter(f['properties']['kind'] for f in pts))
-write('places',pts)
+    for r in pickle.load(open(f'{S}/{t}.pkl', 'rb')):
+        g = from_wkb(r['geometry'])
+        if g.intersects(B): yield (r['names'] or {}).get('primary'), r.get('subtype'), r.get('class'), g if g.is_valid else make_valid(g), r
+ITEMS = []                                          # (group, geometry, properties)
+put = lambda k, g, **p: ITEMS.append((k, g, {a: b for a, b in p.items() if b}))
+KIND = {**dict.fromkeys(['motorway', 'trunk', 'primary', 'secondary'], 'highway'), **dict.fromkeys(['path', 'footway', 'cycleway', 'bridleway', 'track', 'steps', 'pedestrian'], 'trail'), 'standard_gauge': 'rail'}
+for n, st, c, g, r in load('segment'):
+    k = KIND.get(c, 'road' if st == 'road' else 'rail' if st == 'rail' else None)
+    if k: put('roads', g, name=n, kind=k)
+for n, st, c, g, r in load('water'):
+    if st == 'physical': continue
+    if 'Line' in g.geom_type: put('water', g, name=n, kind='river' if c == 'river' else 'stream')
+    elif 'Polygon' in g.geom_type and g.area > 2e-7: put('water', g, name=n, kind='water', sea=int(c == 'ocean'))
+for n, st, c, g, r in load('land'):
+    if c == 'glacier': put('water', g, name=n, kind='glacier')
+seen = collections.defaultdict(list)
+def add(n, kind, x, y, label=None, rank=5):
+    if n and any(abs(x - a) < .02 and abs(y - b) < .02 for a, b in seen[n]): return
+    seen[n].append((x, y)); put('places', Point(x, y), name=n, kind=kind, label=label or n or '', rank=rank)
+peaks = []
+for n, st, c, g, r in load('land'):
+    if c in ('peak', 'saddle', 'ridge', 'cliff') and n:
+        p = g.representative_point(); e = r.get('elevation') or (4390 / FT if n == 'Tincan Peak' else None)
+        if c == 'peak': peaks.append((p.x, p.y))
+        add(n, {'peak': 'peak', 'saddle': 'pass'}.get(c, 'land'), p.x, p.y, f'{n}\n{round(e*FT):,}\u2032' if e else n, 1 if c == 'saddle' else 3)
+MAP = {'parking': 'parking', 'toilets': 'toilets', 'camp_site': 'camp', 'viewpoint': 'view'}; lots = set()
+for n, st, c, g, r in load('infrastructure'):
+    p = g.centroid
+    if c == 'parking':
+        key = (round(p.x / .003), round(p.y / .0016))
+        if key in lots and not n: continue
+        lots.add(key)
+    k = MAP.get(c)
+    if k and not (c == 'viewpoint' and not n): add(n, k, p.x, p.y, rank=2 if n else 6)
+for n, st, c, g, r in load('land_use'):
+    if c == 'camp_site': add(n, 'camp', g.centroid.x, g.centroid.y)
+for r in csv.DictReader(open(S + '/gnis.txt', encoding='utf-8-sig'), delimiter='|'):   # USGS names
+    try: a, x = float(r['PRIM_LAT_DEC']), float(r['PRIM_LONG_DEC'])
+    except ValueError: continue
+    n, k = r['FEATURE_NAME'], r['FEATURE_CLASS']
+    if 'historical' in n or 'Census' in n or not B.contains(Point(x, a)): continue
+    kind = {'Populated Place': 'town', 'Glacier': 'land', 'Valley': 'land', 'Cape': 'land', 'Summit': 'peak'}.get(k) or ('camp' if 'Campground' in n else None)
+    if kind and not (kind == 'peak' and any(abs(u - x) < .004 and abs(v - a) < .002 for u, v in peaks)):
+        e = r['ELEV_IN_FT']; add(n, kind, x, a, f'{n}\n{int(e):,}\u2032' if kind == 'peak' and e else n, 4)
+
+def rnd(c, d): return [rnd(x, d) for x in c] if isinstance(c[0], (list, tuple)) else [round(c[0], d), round(c[1], d)]
+def feats(g, p, clip, tol, d):
+    """Clipped, simplified features, keeping only parts of the shape's own type."""
+    want = 'Point' if g.geom_type == 'Point' else 'Line' if 'Line' in g.geom_type else 'Polygon'
+    if not clip.contains(g): g = g.intersection(clip)
+    for part in getattr(g, 'geoms', [g]):
+        if want in part.geom_type and not part.is_empty:
+            q = part.simplify(tol) if want != 'Point' else part
+            if not q.is_empty: yield dict(type='Feature', properties=p, geometry=dict(type=q.geom_type, coordinates=rnd(mapping(q)['coordinates'], d)))
+dump = lambda o: json.dumps(o, ensure_ascii=False, separators=(',', ':'))
+tree = STRtree([i[1] for i in ITEMS]); sizes = {}
+for x, y in CELLS:
+    b = mercantile.bounds(x, y, 10); clip = box(b.west, b.south, b.east, b.north); out = dict(roads=[], water=[], places=[])
+    for i in sorted(tree.query(clip)):
+        k, g, p = ITEMS[i]; out[k] += feats(g, p, clip, .00003, 5)
+    s = dump(out); open(f'{OUT}/{x}-{y}.json', 'w').write(s); sizes[x, y] = len(s.encode())
+# The sea comes in square blocks: join them so no seams show.
+sea = unary_union([g.buffer(.0002) for _, g, p in ITEMS if p.get('sea')])
+over = []
+for k, g, p in [('water', sea, {'kind': 'water'})] + [i for i in ITEMS if not i[2].get('sea')]:
+    if p['kind'] in ('highway', 'rail') or (p['kind'] in ('water', 'glacier') and g.area > (.0002 if p['kind'] == 'water' else .0006)) or (p['kind'] == 'river' and 'Line' in g.geom_type and g.length > .15):
+        if 'Polygon' in g.geom_type:                # drop islands and scraps too small to see
+            g = MultiPolygon([Polygon(q.exterior, [h for h in q.interiors if Polygon(h).area > .0002]) for q in getattr(g, 'geoms', [g]) if q.area > .0001]).buffer(0)
+        over += feats(g, {'kind': p['kind']}, B, .0015, 3)
+s = dump(dict(type='FeatureCollection', features=over)); open(f'{OUT}/overview.json', 'w').write(s)
+print('ground', len(sizes), 'cells', round(sum(sizes.values()) / 1e6, 1), 'MB, largest', max(sizes.values()) // 1024, 'KB', max(sizes, key=sizes.get), '; overview', len(s) // 1024, 'KB', collections.Counter(p['kind'] for _, _, p in ITEMS))

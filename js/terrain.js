@@ -9,7 +9,7 @@ export const TILE = 256;
 export const BASE_Z = 13;
 export const TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 /** The AWS set has false cliffs in places, mostly north of Hatcher Pass. Those tiles come from this site instead. */
-export const tileUrl = (z, x, y) => (FIXED.has(`${z}/${x}/${y}`) ? new URL(`../data/dem/${z}-${x}-${y}.png`, import.meta.url).href
+export const tileUrl = (z, x, y) => (FIXED.has(`${z}/${x}/${y}`) ? new URL(`../data/dem/${z}-${x}-${y}.webp`, import.meta.url).href
   : TILE_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y));
 const EARTH = 40075016.686;
 

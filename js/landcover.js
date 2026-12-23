@@ -3,38 +3,46 @@ import { lonToX, latToY, xToLon, yToLat, BASE_Z } from './terrain.js';
 import { TRAIL, ROAD } from './route.js';
 import { contains } from './avalanche.js';
 
-// data/<area>/canopy.png: one pixel per zoom-13 elevation pixel, brightness = share under trees 3 m or taller.
 const CODE = { trail: TRAIL, road: ROAD, highway: ROAD };
+const SIZE = 2048; // zoom-13 elevation pixels along one side of a cell
 
-const images = new Map();
-function canopyImage({ id }) {
-  if (!images.has(id)) images.set(id, fetch(`data/${id}/canopy.png`).then((r) => {
-    if (!r.ok) throw new Error('Tree cover missing');
-    return r.blob();
-  }).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none' })).catch((e) => { images.delete(id); throw e; }));
-  return images.get(id);
+/** Keeps the `limit` most recently used answers and forgets failures. */
+function keep(limit, make) {
+  const m = new Map();
+  return ([x, y]) => {
+    const k = `${x}-${y}`, p = m.get(k) ?? make(k).catch((e) => { m.delete(k); throw e; });
+    m.delete(k); m.set(k, p);
+    if (m.size > limit) m.delete(m.keys().next().value);
+    return p;
+  };
 }
+const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${url} ${r.status}`); return r; };
+/** Trails, roads, water, ice and names in one cell: {roads, water, places}, each a list of features. */
+export const groundOf = keep(24, async (k) => (await get(`data/ground/${k}.json`)).json());
+/** Highways, coast, big lakes and glaciers of the whole test area, for when you are zoomed out. */
+export const overview = async () => (await get('data/ground/overview.json')).json();
+/** Tree cover in one cell: one pixel per zoom-13 elevation pixel, brightness = share under trees 3 m or taller. */
+const treeImage = keep(9, async (k) => createImageBitmap(await (await get(`data/trees/${k}.webp`)).blob(), { colorSpaceConversion: 'none' }));
 
-/** Tree cover 0..255 for a window of global zoom-13 pixels. Zero outside the detailed areas. */
-export async function treesFor(regions, x0, y0, w, h) {
+/** Tree cover 0..255 for a window of global zoom-13 pixels. Zero outside the test area. */
+export async function treesFor(cells, x0, y0, w, h) {
   const ctx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
-  for (const r of regions) ctx.drawImage(await canopyImage(r), r.canopy.x - x0, r.canopy.y - y0);
+  for (const c of cells) ctx.drawImage(await treeImage(c), c[0] * SIZE - x0, c[1] * SIZE - y0);
   const px = ctx.getImageData(0, 0, w, h).data, out = new Uint8Array(w * h);
   for (let i = 0; i < out.length; i++) out[i] = px[i * 4];
   return out;
 }
 
 /** Half-size dark green tint for the map, from the same data the router uses. */
-export async function forestLayer(region) {
-  const { x, y, w, h } = region.canopy;
-  const c = document.createElement('canvas');
-  c.width = w >> 1; c.height = h >> 1;
+export async function forestLayer(cell) {
+  const c = document.createElement('canvas'), [x, y] = cell, n = SIZE / 2;
+  c.width = c.height = n;
   const ctx = c.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(await canopyImage(region), 0, 0, c.width, c.height);
-  const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data;
+  ctx.drawImage(await treeImage(cell), 0, 0, n, n);
+  const img = ctx.getImageData(0, 0, n, n), d = img.data;
   for (let i = 0; i < d.length; i += 4) { d[i + 3] = d[i] * 0.42; d[i] = 38; d[i + 1] = 84; d[i + 2] = 56; }
   ctx.putImageData(img, 0, 0);
-  const W = xToLon(x, BASE_Z), E = xToLon(x + w, BASE_Z), N = yToLat(y, BASE_Z), S = yToLat(y + h, BASE_Z);
+  const W = xToLon(x * SIZE, BASE_Z), E = xToLon((x + 1) * SIZE, BASE_Z), N = yToLat(y * SIZE, BASE_Z), S = yToLat((y + 1) * SIZE, BASE_Z);
   return { canvas: c, coordinates: [[W, N], [E, N], [E, S], [W, S]] };
 }
 

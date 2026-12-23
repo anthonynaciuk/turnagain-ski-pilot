@@ -10,12 +10,13 @@ const browser = await chromium.launch({ proxy, args: ['--use-angle=swiftshader',
 const iso = (h) => new Date(Date.now() + h * 36e5).toISOString().slice(0, 19), cors = { 'access-control-allow-origin': '*' };
 const forecast = JSON.parse(readFileSync(new URL('./fixtures/product-187829.json', import.meta.url)));
 
-async function open({ endsIn = 20, ack = true, liveDanger = false, fail = false } = {}) {
-  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
+async function open({ endsIn = 20, ack = true, intro = false, storm = false, wait = null, liveDanger = false, fail = false } = {}) {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: +(process.env.DSF ?? 1), hasTouch: true, isMobile: true })).newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   page.on('console', (m) => { if (/^(Map:|Base map|Forest|Line data)/.test(m.text())) page.errors.push(m.text()); });
   if (ack) await page.addInitScript(() => localStorage.setItem('safety-ack-v1', '[true,true,true]'));
+  if (!intro) await page.addInitScript(() => localStorage.setItem('intro-v1', '1'));
   if (!liveDanger) await page.route('https://api.avalanche.org/**', (r) => {
     if (fail) return r.abort();
     const u = r.request().url(), p = { ...forecast, published_time: iso(-4) + 'Z', expires_time: iso(endsIn) + 'Z' };
@@ -27,16 +28,19 @@ async function open({ endsIn = 20, ack = true, liveDanger = false, fail = false 
     const q = new URL(r.request().url()).searchParams, n = q.get('latitude').split(',').length, models = q.get('models')?.split(','), past = +(q.get('past_days') ?? 0), hours = 144 + past * 24;
     const t0 = Math.floor((Date.now() - 9 * 36e5) / 864e5) * 86400 + 9 * 3600 - past * 86400, time = Array.from({ length: hours }, (_, i) => t0 + i * 3600);
     const lats = q.get('latitude').split(',').map(Number), lons = q.get('longitude').split(',').map(Number);
-    if (q.get('hourly') === 'cloud_cover,precipitation') { // a storm in the west that has cleared Valdez by day four
-      return r.fulfill({ headers: cors, json: lats.map((la, i) => { const west = Math.max(0, Math.min(1, (-146.6 - lons[i]) / 1.4)), wet = la < 61.3 ? 0.06 * west : 0;
-        return { elevation: 0, hourly: { time, cloud_cover: time.map((_, k) => (k < 72 ? 90 : 95 * west)), precipitation: time.map((_, k) => (k < 72 ? 0 : wet)) } }; }) });
-    }
+    const sky = (la, lo) => { // a storm in the west that has cleared Valdez by day four
+      const west = Math.max(0, Math.min(1, (-146.6 - lo) / 1.4)), wet = la < 61.3 ? 0.06 * west : 0, k0 = 72 + past * 24;
+      const lumps = 30 * Math.sin(lo * 4.1 + la * 2) * Math.cos(la * 5.3 - lo), late = Math.max(0, Math.min(100, 85 * west + 12 + lumps)), snow = Math.max(0, wet * (0.75 + lumps / 40));
+      return { cloud_cover: time.map((_, k) => (k < k0 ? 90 : late)), precipitation: time.map((_, k) => (k < k0 ? 0 : snow)) };
+    };
+    if (q.get('hourly') === 'cloud_cover,precipitation') return r.fulfill({ headers: cors, json: lats.map((la, i) => ({ elevation: 0, hourly: { time, ...sky(la, lons[i]) } })) });
     const value = { precipitation: 0, cloud_cover: 40, snowfall: 0.1, temperature_2m: 20, wind_speed_10m: 15, wind_gusts_10m: 30, wind_direction_10m: 90 };
     const hourly = { time };
     for (const v of q.get('hourly').split(',')) for (const [k, m] of (models ?? ['']).entries()) hourly[models ? `${v}_${m}` : v] = time.map((_, i) => (m.startsWith('ncep') && i > 70 ? null : value[v] * (1 + k * 0.3)));
-    r.fulfill({ headers: cors, json: n > 1 ? Array.from({ length: n }, () => ({ elevation: 400, hourly })) : { elevation: 400, hourly } });
+    r.fulfill({ headers: cors, json: n > 1 ? lats.map((la, i) => ({ elevation: 400, hourly: storm ? { ...hourly, ...sky(la, lons[i]) } : hourly })) : { elevation: 400, hourly } });
   });
   await page.goto(base + '?test');
+  if (wait) await page.waitForFunction(wait); // the first intro card, before its button unlocks
   await page.waitForSelector('#hour:not([disabled])');
   return page;
 }
@@ -99,9 +103,15 @@ const scenarios = {
     assert.match(await p.textContent('#wx-now'), /^E 15, gusts 30 mph/);
     await settle(p); await shot(p, 'wind');
     const zoomTo = (z) => p.evaluate((zoom) => window.__map.jumpTo({ center: [-149.2, 60.79], zoom }), z);
-    for (const [z, layers] of [[8.8, 3], [8, 2], [7, 1]]) {
+    for (const z of [11, 9.2, 8.2, 7.2, 6.2]) { // at every zoom: some arrows, never cramped
       await zoomTo(z); await settle(p); await shot(p, `wind-z${z}`);
-      assert.equal(await p.evaluate(() => new Set(window.__map.queryRenderedFeatures({ layers: ['wind-0', 'wind-1', 'wind-2'] }).map((f) => f.layer.id)).size), layers);
+      const [n, gap] = await p.evaluate(() => {
+        const q = window.__map.queryRenderedFeatures({ layers: ['wind-0', 'wind-1', 'wind-2', 'wind-here'] }).map((f) => window.__map.project(f.geometry.coordinates));
+        const u = q.filter((a, i) => q.findIndex((b) => Math.hypot(a.x - b.x, a.y - b.y) < 3) === i);
+        return [u.length, Math.min(...u.flatMap((a, i) => u.slice(i + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y))))];
+      });
+      console.log(`wind at zoom ${z}: ${n} arrows, closest ${Math.round(gap)} px apart`);
+      assert.ok(n >= 1 && n <= 30 && gap > 85);
     }
     await zoomTo(11); await settle(p);
     await p.click('#wx-now');
@@ -112,7 +122,7 @@ const scenarios = {
     return p;
   },
   async regional() {
-    const p = await open(), tags = () => p.evaluate(() => window.__map.queryRenderedFeatures({ layers: ['area-name'] }).map((f) => `${f.properties.name}: ${f.properties.sky}`).sort());
+    const p = await open({ storm: true }), tags = () => p.evaluate(() => window.__map.queryRenderedFeatures({ layers: ['area-name'] }).map((f) => `${f.properties.name}: ${f.properties.sky}`).sort());
     await p.click('[data-wx=cloud]');
     await p.waitForTimeout(1200); await settle(p);
     assert.ok(await p.evaluate(() => window.__map.getZoom()) < 6.6);
@@ -123,7 +133,11 @@ const scenarios = {
     assert.match(await p.textContent('#when'), /12 PM/);
     assert.deepEqual(await tags(), ['Hatcher Pass: Cloudy', 'Thompson Pass: Clear', 'Turnagain Pass: Stormy']);
     await shot(p, 'sky-weekend');
-    // the picture itself: bright over Turnagain, dark over Thompson
+    // the picture itself: bright over Hatcher, dark over Thompson
+    const light = await p.evaluate(async () => { const m = window.__map, c = document.createElement('canvas'); await new Promise((ok) => { m.once('render', () => { c.width = m.getCanvas().width; c.height = m.getCanvas().height; c.getContext('2d').drawImage(m.getCanvas(), 0, 0); ok(); }); m.triggerRepaint(); });
+      const k = c.width / m.getCanvas().clientWidth; return [[-148.3, 61.7], [-145.5, 60.95]].map((at) => { const q = m.project(at), d = c.getContext('2d').getImageData(q.x * k - 6, q.y * k - 6, 12, 12).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += (d[i] + d[i + 1] + d[i + 2]) / 3; return s / (d.length / 4); }); });
+    console.log('brightness, cloudy and clear:', light.map(Math.round).join(' '));
+    assert.ok(light[0] > 190 && light[1] < 90);
     const t = await p.evaluate(() => window.__map.project([-145.72, 61.13]));
     await p.touchscreen.tap(t.x, t.y);
     await p.waitForFunction(() => document.querySelector('#region').value === 'thompson');
@@ -132,6 +146,53 @@ const scenarios = {
     assert.match(await p.textContent('#when'), /12 PM/, 'the picked time is kept');
     await p.selectOption('#region', 'all');
     await p.waitForFunction(() => window.__map.getZoom() < 6.6);
+    return p;
+  },
+  async intro() {
+    const p = await open({ intro: true, storm: true, wait: () => document.querySelector('#coach-next')?.disabled }), title = () => p.textContent('#coach-title');
+    const next = async () => { await p.waitForSelector('#coach-next:not([disabled])'); await p.click('#coach-next'); };
+    const until = (t) => p.waitForFunction((x) => document.querySelector('#coach-title')?.textContent === x, t, { timeout: 30000 });
+    const lit = async () => { await p.waitForTimeout(350); const b = await p.locator('#coach-hole').boundingBox(); await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); };
+    await settle(p); await shot(p, 'intro-1');
+    await next(); await until('Start with the sky'); await shot(p, 'intro-2');
+    await p.touchscreen.tap(195, 420); await p.touchscreen.tap(275, 86); // the map and Wind: both locked
+    await p.waitForTimeout(400);
+    assert.equal(await title(), 'Start with the sky');
+    assert.equal(await p.locator('.pin').count(), 0);
+    assert.equal(await p.getAttribute('[data-wx=wind]', 'aria-pressed'), 'false');
+    await lit(); await until('Read the clouds'); await settle(p); await shot(p, 'intro-3');
+    await next(); await until('Look ahead six days'); await shot(p, 'intro-4');
+    await p.touchscreen.tap(...await p.$eval('#days span:nth-child(5)', (e) => { const b = e.getBoundingClientRect(); return [b.x + 12, b.y + 8]; }));
+    await until('Pick where to ski'); await settle(p); await shot(p, 'intro-5');
+    await lit(); await until('Know the slope angle'); await settle(p); await shot(p, 'intro-6');
+    await next(); await until('Read the avalanche forecast'); await shot(p, 'intro-7');
+    await lit(); await p.waitForFunction(() => document.querySelector('#sheet').open); await p.click('#s-close');
+    await until('Set your start'); await settle(p); await shot(p, 'intro-8');
+    await lit(); await until('Set your end point'); await p.waitForTimeout(500); await shot(p, 'intro-9');
+    await lit(); await until('Read the result'); await shot(p, 'intro-10');
+    assert.match(await p.textContent('#r-title'), /ft up/);
+    await next(); await until('Check the line'); await shot(p, 'intro-11');
+    await lit(); await p.waitForFunction(() => document.querySelector('#sheet').open); await p.click('#s-close');
+    await until('You’re ready'); await next();
+    assert.equal(await p.locator('#coach').count(), 0);
+    assert.equal(await p.locator('.pin').count(), 0);
+    await p.click('[data-wx=wind]'); // everything works again
+    await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await p.waitForTimeout(500);
+    assert.equal(await p.locator('#coach').count(), 0, 'remembered');
+    await p.click('#b-intro'); await p.click('#coach .quit');
+    assert.equal(await p.locator('#coach').count(), 0);
+    return p;
+  },
+  async between() { // ground between the passes: trails, names, trees and weather, with no boxes
+    const p = await open();
+    await p.evaluate(() => window.__map.jumpTo({ center: [-149.02, 61.33], zoom: 11.3 })); // Eagle River and the Knik side
+    await p.waitForTimeout(2500); await settle(p); await shot(p, 'between');
+    const n = await p.evaluate(() => ['creek', 'peak-name', 'area-line'].map((l) => window.__map.queryRenderedFeatures({ layers: [l] }).length));
+    assert.ok(n[0] > 5 && n[1] > 2 && n[2] === 0, n.join());
+    assert.match(await p.textContent('#wx-now'), /^Clear · 40% cloud/);
+    for (let i = 0; i < 16; i++) { await p.evaluate((k) => window.__map.jumpTo({ center: [-149.4 + k * 0.26, 61.2], zoom: 11 }), i); await p.waitForTimeout(250); } // old cells are let go
+    await p.waitForTimeout(1500); await settle(p); await shot(p, 'between-east');
+    assert.ok(await p.evaluate(() => Object.keys(window.__map.getStyle().sources).filter((s) => s.startsWith('forest')).length) <= 13);
     return p;
   },
   async expired() {
@@ -195,5 +256,5 @@ const scenarios = {
 };
 const names = only.length ? only : Object.keys(scenarios);
 const results = await Promise.allSettled(names.map(async (n) => { const p = await scenarios[n](); assert.deepEqual(p.errors, []); }));
-results.forEach((r, i) => { console.log(`${names[i]}: ${r.status === 'fulfilled' ? 'ok' : `FAILED ${r.reason?.message?.slice(0, 600)}`}`); if (r.reason) process.exitCode = 1; });
+results.forEach((r, i) => { if (process.env.V && r.reason) console.log(r.reason.stack); console.log(`${names[i]}: ${r.status === 'fulfilled' ? 'ok' : `FAILED ${r.reason?.message?.slice(0, 600)}`}`); if (r.reason) process.exitCode = 1; });
 await browser.close();

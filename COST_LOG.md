@@ -57,7 +57,20 @@ About 24,000 output tokens, $1.30 and 5 minutes of agent time, including docs an
 
 About 9,000 output tokens, 5 minutes and $0.50 (estimated from round 4's cost per token). Map data size: no change. Outside services: $0.
 
-**Before round 5, all four rounds: about 217,000 output tokens, 46 minutes, $14.20.**
+## Round 5, second part: guided intro, one continuous area, bolder clouds (23 December 2026 UTC)
+
+About 74,000 output tokens and $4.60, including docs and push (last few minutes estimated). About 60 minutes, of which more than half was downloading and preparing map data. Outside services: $0.
+
+| Map data on the site | Before | After |
+|---|---:|---:|
+| Corrected elevation tiles | 13.5 MB | 93.0 MB |
+| Trails, roads, water, names | 1.4 MB | 16.7 MB |
+| Tree cover | 3.6 MB | 30.1 MB |
+| **Total** | **18.6 MB** | **139.9 MB** |
+
+A phone downloads only the tiles it shows: about 4 MB of this for the first Turnagain screen.
+
+**All five rounds: about 300,000 output tokens, 1 hour 50 minutes, $19.30.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

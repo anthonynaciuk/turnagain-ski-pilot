@@ -1,20 +1,22 @@
-// Weather from Open-Meteo: an hourly 5x5 grid per area for the map layers and the line check,
-// and a several-model forecast for one point.
+// Weather from Open-Meteo: an hourly grid over the test area for the map layers and the line check, a coarse
+// cloud grid for everything around it, and a several-model forecast for one point.
 import { latToY, yToLat } from './terrain.js';
 
 export const TZ = 'America/Anchorage';
 const API = 'https://api.open-meteo.com/v1/forecast', PAST = 24, LAPSE = 0.0117; // °F per metre
 const UNITS = { timezone: TZ, timeformat: 'unixtime', temperature_unit: 'fahrenheit', wind_speed_unit: 'mph', precipitation_unit: 'inch' };
-const VARS = { cloud: 'cloud_cover', snow: 'snowfall', temp: 'temperature_2m', wind: 'wind_speed_10m', gust: 'wind_gusts_10m', dir: 'wind_direction_10m' };
+const VARS = { cloud: 'cloud_cover', snow: 'snowfall', temp: 'temperature_2m', wind: 'wind_speed_10m', gust: 'wind_gusts_10m', dir: 'wind_direction_10m', rain: 'precipitation' };
 
-/** Grid geometry for an area: rows evenly spaced in Mercator so the picture lines up with the map. */
+/** Grid geometry for a box: rows evenly spaced in Mercator so the picture lines up with the map. */
 export function gridFor([w, s, e, n], cols = 5, rows = 5) {
   const W = w - 0.1, E = e + 0.1, S = s - 0.05, N = n + 0.05, y0 = latToY(N, 0), y1 = latToY(S, 0), points = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) points.push([W + ((E - W) * c) / (cols - 1), yToLat(y0 + ((y1 - y0) * r) / (rows - 1), 0)]);
   return { cols, rows, past: PAST, vars: VARS, W, E, y0, y1, points, corners: [[W, N], [E, N], [E, S], [W, S]] };
 }
 
-/** One coarse grid for all of Southcentral, plus an exact point at each area, to compare the areas at a glance. */
+/** The test area, a point about every 9 miles. */
+export const areaGrid = (bounds) => gridFor(bounds, 19, 13);
+/** One coarse grid for all of Southcentral, plus an exact point at each pass, to compare them at a glance. */
 const SKY = { cloud: 'cloud_cover', rain: 'precipitation' };
 export function skyGrid([[w, s], [e, n]], places) {
   const geo = gridFor([w, s, e, n], 11, 10);
@@ -28,7 +30,7 @@ export const skyWord = (cloud, rain = 0) => (rain >= 0.02 ? 'Stormy' : isClear(c
 
 export function gridUrl(geo) {
   return `${API}?${new URLSearchParams({
-    latitude: geo.points.map((p) => p[1].toFixed(3)).join(','), longitude: geo.points.map((p) => p[0].toFixed(3)).join(','),
+    latitude: geo.points.map((p) => p[1].toFixed(2)).join(','), longitude: geo.points.map((p) => p[0].toFixed(2)).join(','),
     hourly: Object.values(geo.vars).join(','), past_days: String(geo.past / 24), forecast_days: '6', ...UNITS
   })}`;
 }
@@ -63,7 +65,7 @@ export function alaskaMidnight(t) {
 export function sampleGrid(geo, now = Date.now()) {
   const t0 = alaskaMidnight(now) / 1000 - geo.past * 3600, { cols } = geo;
   return geo.points.map((_, i) => {
-    const c = i % cols, r = Math.floor(i / cols), o = { time: [], precipitation: [] };
+    const c = i % cols, r = Math.floor(i / cols), o = { time: [] };
     for (const k of Object.values(VARS)) o[k] = [];
     for (let h = 0; h < 144 + geo.past; h++) {
       const wave = Math.sin(h / 13 - c * 0.7 + r * 0.3), cloud = Math.max(0, Math.min(100, 50 + 45 * wave + 18 * Math.sin(h / 4.1 + r * 1.3 + c)));
@@ -93,7 +95,7 @@ async function cached(key, url, parse) {
   return out;
 }
 
-export const loadGrid = (region) => load(`wx2-${region.id}`, gridFor(region.bounds));
+export const loadGrid = (bounds) => load('wx3', areaGrid(bounds));
 export const loadSky = (bounds, places) => load('sky-v1', skyGrid(bounds, places));
 async function load(key, geo) {
   try {
@@ -143,12 +145,50 @@ export function drawLayer(canvas, grid, kind, h) {
   }
   ctx.putImageData(img, 0, 0);
 }
-/** Regional picture: dark ground is clear, white is cloud, blue is snow or rain. */
-export function drawSky(canvas, sky, h) {
-  const ctx = canvas.getContext('2d'), { width: w, height: ht } = canvas, img = ctx.createImageData(w, ht), { cloud, rain } = sky.v;
-  for (let y = 0, i = 0; y < ht; y++) for (let x = 0; x < w; x++, i += 4) {
-    const at = (a) => interpolate(a[h], x / (w - 1), y / (ht - 1), sky.geo), a = ramp([[25, 0], [50, 80], [75, 185], [100, 222]], at(cloud))[0], wet = Math.max(0, Math.min(1, at(rain) / 0.03));
-    img.data[i] = 232 - 152 * wet; img.data[i + 1] = 237 - 112 * wet; img.data[i + 2] = 243 - 18 * wet; img.data[i + 3] = Math.max(a, 215 * wet);
+// Cloud texture: smooth noise in 0..1, the same at every hour so clouds do not flicker while you scrub.
+const smooth = (t) => t * t * (3 - 2 * t), clamp = (t) => Math.max(0, Math.min(1, t));
+let texture = null;
+function cloudTexture(n) {
+  if (texture?.length === n * n) return texture;
+  texture = new Float32Array(n * n);
+  let seed = 7;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const [cells, amp] of [[13, 0.42], [29, 0.3], [61, 0.18], [127, 0.1]]) {
+    const m = cells + 2, v = Float32Array.from({ length: m * m }, rand);
+    for (let y = 0, i = 0; y < n; y++) {
+      const fy = (y / n) * cells, r = fy | 0, b = smooth(fy - r);
+      for (let x = 0; x < n; x++, i++) {
+        const fx = (x / n) * cells, c = fx | 0, a = smooth(fx - c), k = r * m + c;
+        texture[i] += amp * ((v[k] * (1 - a) + v[k + 1] * a) * (1 - b) + (v[k + m] * (1 - a) + v[k + m + 1] * a) * b);
+      }
+    }
+  }
+  for (let i = 0; i < texture.length; i++) texture[i] = clamp((texture[i] - 0.5) * 1.7 + 0.5);
+  return texture;
+}
+/** Regional picture: dimmed ground is clear, bright white is cloud, blue is snow or rain. The amount comes from
+ *  the forecast; the cloud texture is only drawing. Inside the test area the finer grid takes over. */
+export function drawSky(canvas, sky, h, fine, hf) {
+  const ctx = canvas.getContext('2d'), n = canvas.width, img = ctx.createImageData(n, n), d = img.data, tex = cloudTexture(n), F = 96, G = F + 1;
+  const cover = new Float32Array(G * G), wet = new Float32Array(G * G), g = sky.geo, f = fine?.geo;
+  for (let y = 0, i = 0; y < G; y++) for (let x = 0; x < G; x++, i++) {
+    const u = x / F, w = y / F;
+    cover[i] = interpolate(sky.v.cloud[h], u, w, g); wet[i] = interpolate(sky.v.rain[h], u, w, g);
+    if (!f) continue;
+    const a = (g.W + u * (g.E - g.W) - f.W) / (f.E - f.W), b = (g.y0 + w * (g.y1 - g.y0) - f.y0) / (f.y1 - f.y0), k = smooth(clamp(Math.min(a, 1 - a, b, 1 - b) * 10));
+    if (!k) continue;
+    cover[i] += k * (interpolate(fine.v.cloud[hf], a, b, f) - cover[i]); wet[i] += k * (interpolate(fine.v.rain[hf], a, b, f) - wet[i]);
+  }
+  for (let y = 0, i = 0; y < n; y++) {
+    const fy = (y / n) * F, r = fy | 0, b = fy - r;
+    for (let x = 0; x < n; x++, i++) {
+      const fx = (x / n) * F, c = fx | 0, a = fx - c, k = r * G + c, mix = (v) => (v[k] * (1 - a) + v[k + 1] * a) * (1 - b) + (v[k + G] * (1 - a) + v[k + G + 1] * a) * b;
+      const amount = mix(cover) / 100, t = tex[i], patch = smooth(clamp((t - 1.15 + 1.3 * amount) / 0.44 + 0.5));
+      const rain = clamp(mix(wet) / 0.03) * 0.9, cloud = Math.max(rain, 0.62 * smooth(clamp((amount - 0.15) / 0.7)) + 0.38 * patch * clamp(amount * 4)), white = 168 + 87 * (0.6 * t + 0.4 * cloud);
+      // white or blue cloud over a dark veil that dims the ground, so that clear and cloudy read apart at a glance
+      const veil = 0.42 * (1 - cloud), alpha = cloud * 0.96 + veil, q = (cloud * 0.96) / alpha, o = i * 4;
+      d[o] = q * (white - white * 0.68 * rain) + (1 - q) * 6; d[o + 1] = q * (white + 3 - white * 0.46 * rain) + (1 - q) * 10; d[o + 2] = q * (white + 8 + 4 * rain) + (1 - q) * 18; d[o + 3] = 255 * alpha;
+    }
   }
   ctx.putImageData(img, 0, 0);
 }
@@ -157,10 +197,11 @@ export const skyAt = (sky, h) => sky.geo.points.slice(sky.geo.cols * sky.geo.row
   const p = sky.geo.cols * sky.geo.rows + i;
   return skyWord(sky.v.cloud[h][p], sky.v.rain[h][p]);
 });
-const windRank = (i, { cols, rows }) => { const c = i % cols, r = Math.floor(i / cols); return c === (cols - 1) / 2 && r === (rows - 1) / 2 ? 0 : c % 2 || r % 2 ? 2 : 1; };
-/** Arrows at the grid points, pointing the way the wind blows. `rank` thins them: 0 the middle, 1 every other point, 2 the rest. */
-export const windArrows = (grid, h) => ({ type: 'FeatureCollection', features: grid.geo.points.map((p, i) => ({ type: 'Feature',
-  properties: { rank: windRank(i, grid.geo), to: (grid.v.dir[h][i] + 180) % 360, gust: String(Math.round(grid.v.gust[h][i])) }, geometry: { type: 'Point', coordinates: p } })) });
+const windRank = (i, { cols, rows }) => { const c = Math.abs((i % cols) - (cols - 1) / 2), r = Math.abs(Math.floor(i / cols) - (rows - 1) / 2), every = (n) => c % n === 0 && r % n === 0; return every(4) ? 0 : every(2) ? 1 : 2; };
+/** Arrows at the grid points, pointing the way the wind blows. `rank` thins them: 0 every fourth point, 1 every other, 2 the rest, 3 the middle of the map. */
+export const windArrows = (grid, h, at) => ({ type: 'FeatureCollection', features: grid.geo.points.map((p, i) => ({ type: 'Feature',
+  properties: { rank: windRank(i, grid.geo), to: (grid.v.dir[h][i] + 180) % 360, gust: String(Math.round(grid.v.gust[h][i])) }, geometry: { type: 'Point', coordinates: p } })).concat(at ? [hereArrow(weatherAt(grid, h, ...at), at)] : []) });
+const hereArrow = (w, at) => ({ type: 'Feature', properties: { rank: 3, to: (w.dir + 180) % 360, gust: String(Math.round(w.gust)) }, geometry: { type: 'Point', coordinates: at } });
 
 // ---- several models at one point ----
 export const MODELS = { ecmwf_ifs: 'ECMWF', gfs_seamless: 'GFS', icon_seamless: 'ICON', gem_seamless: 'GEM', ncep_rrfs_north_america: 'RRFS' };

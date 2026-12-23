@@ -1,6 +1,6 @@
 // The base map: relief, forest, contours, water, roads, trails, symbols and names.
 import { SLOPE_CLASSES, BASE_Z } from './terrain.js';
-import { REGIONAL } from './regions.js';
+import { DETAIL, REGIONAL } from './regions.js';
 
 const FONT = ['Roboto', 'Inter', 'sans-serif'];
 const HALO = { 'text-color': '#fff', 'text-halo-color': '#0b1016', 'text-halo-width': 1.8 };
@@ -9,13 +9,13 @@ const kind = (...k) => ['in', ['get', 'kind'], ['literal', k]];
 const zoom = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops];
 const round = { 'line-join': 'round', 'line-cap': 'round' };
 
-// Wind arrows stay at least about 100 px apart: one per area far out, then 9, then all 25.
-export const WIND = [['wind-0', 0, 0], ['wind-1', 7.6, 1], ['wind-2', 8.6, 2]];
-const besideName = ['step', ['zoom'], ['literal', [0, 28]], REGIONAL, ['literal', [0, 0]]]; // the area's name sits on the middle point
-const windArrow = (id, minzoom, rank) => ({ id, type: 'symbol', source: 'wind', minzoom, filter: ['==', ['get', 'rank'], rank],
+// Wind arrows stay about 100 px or more apart: every fourth forecast point far out, then every other, then all.
+// Zoomed in, the points are further apart than the screen, so one arrow at the middle of the map stands in.
+export const WIND = [['wind-0', 0, 0, DETAIL], ['wind-1', 7.1, 1, DETAIL], ['wind-2', 8.1, 2, DETAIL], ['wind-here', DETAIL, 3, 24]];
+const windArrow = ([id, minzoom, rank, maxzoom]) => ({ id, type: 'symbol', source: 'wind', minzoom, maxzoom, filter: ['==', ['get', 'rank'], rank],
   layout: { visibility: 'none', 'icon-image': 'wind', 'icon-rotate': ['get', 'to'], 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map',
     'text-field': ['concat', ['get', 'gust'], ' mph'], 'text-font': FONT, 'text-size': 11, 'text-offset': [0, 1.7], 'text-allow-overlap': true },
-  paint: { ...HALO, ...(rank ? {} : { 'icon-translate': besideName, 'text-translate': besideName }) } });
+  paint: HALO });
 const text = (id, source, filter, size, paint = HALO, layout = {}, more = {}) => ({
   id, type: 'symbol', source, filter, ...more,
   layout: { 'text-field': ['get', 'label'], 'text-font': FONT, 'text-size': size, 'text-padding': 3, ...layout }, paint
@@ -36,6 +36,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       wind: { type: 'geojson', data: empty },
       areas: { type: 'geojson', data: areas },
       flags: { type: 'geojson', data: empty },
+      over: { type: 'geojson', data: empty },
       water: { type: 'geojson', data: empty, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Overture Maps' },
       roads: { type: 'geojson', data: empty },
       places: { type: 'geojson', data: empty, attribution: 'Names: USGS. Trees: Meta/WRI' },
@@ -43,30 +44,37 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
     },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#2f3134' } },
-      { id: 'glacier', type: 'fill', source: 'water', filter: kind('glacier'), paint: { 'fill-color': '#5d6a75', 'fill-opacity': 0.6 } },
+      { id: 'glacier', type: 'fill', source: 'water', minzoom: DETAIL, filter: kind('glacier'), paint: { 'fill-color': '#5d6a75', 'fill-opacity': 0.6 } },
+      { id: 'over-glacier', type: 'fill', source: 'over', maxzoom: DETAIL, filter: kind('glacier'), paint: { 'fill-color': '#5d6a75', 'fill-opacity': 0.6 } },
       { id: 'relief', type: 'hillshade', source: 'dem', paint: {
         'hillshade-method': 'multidirectional', 'hillshade-exaggeration': 0.95,
         'hillshade-illumination-direction': [315, 270, 0, 45], 'hillshade-illumination-altitude': [40, 35, 35, 35],
         'hillshade-shadow-color': ['#000000', '#050607', '#050607', '#08090a'],
         'hillshade-highlight-color': ['#c4c8cd', '#4a4e52', '#4a4e52', '#2c2f32'] } },
       // The forest tint is added here once the tree data has loaded.
-      { id: 'water', type: 'fill', source: 'water', filter: kind('water'), paint: { 'fill-color': '#1d3a4d' } },
+      { id: 'water', type: 'fill', source: 'water', minzoom: DETAIL, filter: kind('water'), paint: { 'fill-color': '#1d3a4d' } },
+      { id: 'over-water', type: 'fill', source: 'over', maxzoom: DETAIL, filter: kind('water'), paint: { 'fill-color': '#1d3a4d' } },
+      { id: 'over-river', type: 'line', source: 'over', maxzoom: DETAIL, minzoom: 7.5, filter: kind('river'), paint: { 'line-color': '#6fb8e0', 'line-width': 0.8 } },
+      { id: 'over-rail', type: 'line', source: 'over', maxzoom: DETAIL, minzoom: 8, filter: kind('rail'), paint: { 'line-color': '#9aa7b4', 'line-width': 1, 'line-dasharray': [6, 2] } },
+      { id: 'over-highway-case', type: 'line', source: 'over', maxzoom: DETAIL, filter: kind('highway'), layout: round, paint: { 'line-color': '#0b1016', 'line-width': 3 } },
+      { id: 'over-highway', type: 'line', source: 'over', maxzoom: DETAIL, filter: kind('highway'), layout: round, paint: { 'line-color': '#fff', 'line-width': zoom(6, 0.8, 10, 1.6) } },
       { id: 'weather', type: 'raster', source: 'weather', paint: { 'raster-fade-duration': 0 } },
       { id: 'sky', type: 'raster', source: 'sky', maxzoom: REGIONAL, layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(REGIONAL - 0.6, 1, REGIONAL, 0) } },
+      { id: 'over-coast', type: 'line', source: 'over', maxzoom: REGIONAL, filter: kind('water'), paint: { 'line-color': '#0b1016', 'line-width': 0.9, 'line-opacity': 0.55 } }, // stays readable on cloud
       { id: 'slope', type: 'raster', source: 'slope', paint: { 'raster-opacity': 0.5, 'raster-resampling': 'nearest', 'raster-fade-duration': 0 } },
       { id: 'contour', type: 'line', source: 'contours', 'source-layer': 'contours', filter: ['==', ['get', 'level'], 0],
         paint: { 'line-color': '#e6ebf0', 'line-width': 0.6, 'line-opacity': zoom(11, 0.24, 13, 0.36, 15, 0.45) } },
       { id: 'contour-index', type: 'line', source: 'contours', 'source-layer': 'contours', filter: ['>', ['get', 'level'], 0],
         paint: { 'line-color': '#f2f5f8', 'line-width': zoom(11, 0.7, 14, 1.3), 'line-opacity': zoom(11, 0.45, 13, 0.7) } },
-      { id: 'creek', type: 'line', source: 'water', filter: kind('stream', 'river'), layout: round,
+      { id: 'creek', type: 'line', source: 'water', minzoom: DETAIL, filter: kind('stream', 'river'), layout: round,
         paint: { 'line-color': '#6fb8e0', 'line-width': zoom(11, ['match', ['get', 'kind'], 'river', 1.2, 0.6], 15, ['match', ['get', 'kind'], 'river', 3, 1.8]) } },
-      { id: 'rail', type: 'line', source: 'roads', filter: kind('rail'), paint: { 'line-color': '#9aa7b4', 'line-width': 1, 'line-dasharray': [6, 2] } },
-      { id: 'trail-case', type: 'line', source: 'roads', filter: kind('trail'), layout: round, paint: { 'line-color': '#0b1016', 'line-width': zoom(11, 2, 15, 4.5), 'line-opacity': 0.6 } },
-      { id: 'trail', type: 'line', source: 'roads', filter: kind('trail'), paint: { 'line-color': '#fff', 'line-width': zoom(11, 0.9, 15, 2), 'line-dasharray': [3, 2] } },
+      { id: 'rail', type: 'line', source: 'roads', minzoom: DETAIL, filter: kind('rail'), paint: { 'line-color': '#9aa7b4', 'line-width': 1, 'line-dasharray': [6, 2] } },
+      { id: 'trail-case', type: 'line', source: 'roads', minzoom: DETAIL, filter: kind('trail'), layout: round, paint: { 'line-color': '#0b1016', 'line-width': zoom(11, 2, 15, 4.5), 'line-opacity': 0.6 } },
+      { id: 'trail', type: 'line', source: 'roads', minzoom: DETAIL, filter: kind('trail'), paint: { 'line-color': '#fff', 'line-width': zoom(11, 0.9, 15, 2), 'line-dasharray': [3, 2] } },
       { id: 'road', type: 'line', source: 'roads', filter: kind('road'), layout: round, minzoom: 11.5, paint: { 'line-color': '#c9d1d9', 'line-width': zoom(12, 0.8, 15, 2.4) } },
-      { id: 'highway-case', type: 'line', source: 'roads', filter: kind('highway'), layout: round, paint: { 'line-color': '#0b1016', 'line-width': zoom(11, 3.5, 15, 8) } },
-      { id: 'highway', type: 'line', source: 'roads', filter: kind('highway'), layout: round, paint: { 'line-color': '#fff', 'line-width': zoom(11, 1.8, 15, 4.5) } },
-      { id: 'area-line', type: 'line', source: 'areas', filter: ['==', ['geometry-type'], 'Polygon'], maxzoom: 11.5, paint: { 'line-color': '#8fd3ff', 'line-width': 1.2, 'line-opacity': 0.7, 'line-dasharray': [4, 3] } },
+      { id: 'highway-case', type: 'line', source: 'roads', minzoom: DETAIL, filter: kind('highway'), layout: round, paint: { 'line-color': '#0b1016', 'line-width': zoom(11, 3.5, 15, 8) } },
+      { id: 'highway', type: 'line', source: 'roads', minzoom: DETAIL, filter: kind('highway'), layout: round, paint: { 'line-color': '#fff', 'line-width': zoom(11, 1.8, 15, 4.5) } },
+      { id: 'area-line', type: 'line', source: 'areas', filter: ['has', 'outline'], maxzoom: 11.5, paint: { 'line-color': '#8fd3ff', 'line-width': 1.2, 'line-opacity': 0.7, 'line-dasharray': [4, 3] } },
       { id: 'flag-problem', type: 'line', source: 'flags', filter: kind('problem'), layout: round, paint: { 'line-color': '#f7941e', 'line-width': 19, 'line-opacity': 0.75 } },
       { id: 'flag-above', type: 'line', source: 'flags', filter: kind('above'), layout: { 'line-join': 'round' }, paint: { 'line-color': '#ffd166', 'line-width': 14, 'line-dasharray': [0.35, 0.35] } },
       { id: 'route-case', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#0b1016', 'line-width': 9 } },
@@ -83,17 +91,17 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
         layout: { 'icon-image': ['get', 'kind'], 'icon-size': zoom(11.5, 0.65, 14, 1), 'symbol-sort-key': ['get', 'rank'],
           'text-field': ['step', ['zoom'], '', 12.5, ['coalesce', ['get', 'label'], '']], 'text-font': FONT, 'text-size': 11,
           'text-optional': true, 'text-anchor': 'top', 'text-offset': [0, 0.9] }, paint: HALO },
-      ...WIND.map(([id, minzoom, rank]) => windArrow(id, minzoom, rank)),
+      ...WIND.map(windArrow),
       text('land-name', 'places', kind('land'), 11, { ...HALO, 'text-color': '#d5dce3' }, {}, { minzoom: 11.5 }),
-      text('town-name', 'places', kind('town'), 13),
-      text('pass-name', 'places', kind('pass'), 13, HALO, {}, { minzoom: 10 }),
+      text('town-name', 'places', kind('town'), 13, HALO, {}, { minzoom: DETAIL }),
+      text('pass-name', 'places', kind('pass'), 13, HALO, {}, { minzoom: DETAIL }),
       { id: 'city', type: 'symbol', source: 'areas', filter: ['has', 'town'], maxzoom: 10,
         layout: { 'text-field': ['get', 'town'], 'text-font': FONT, 'text-size': 12, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.4, 'text-padding': 1 }, paint: { ...HALO, 'text-halo-width': 2 } },
       { id: 'area-name', type: 'symbol', source: 'areas', filter: ['has', 'sky'], maxzoom: 10,
         layout: { 'text-field': ['format', ['get', 'name'], {}, ['case', ['==', ['get', 'sky'], ''], '', ['concat', '\n', ['get', 'sky']]],
           { 'font-scale': 1.25, 'text-color': ['match', ['get', 'sky'], 'Clear', '#ffe04a', 'Stormy', '#a9c4ff', '#fff'] }],
         'text-font': FONT, 'text-size': 15, 'text-allow-overlap': true, 'text-ignore-placement': false, 'text-padding': 6 }, paint: { ...HALO, 'text-color': '#8fd3ff', 'text-halo-width': 2.4 } },
-      text('peak-name', 'places', kind('peak'), zoom(11, 11, 14, 13), HALO, { 'icon-image': 'peak', 'text-anchor': 'top', 'text-offset': [0, 0.5] }, { minzoom: 10 })
+      text('peak-name', 'places', kind('peak'), zoom(11, 11, 14, 13), HALO, { 'icon-image': 'peak', 'text-anchor': 'top', 'text-offset': [0, 0.5] }, { minzoom: DETAIL })
     ]
   };
 }

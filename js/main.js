@@ -8,23 +8,24 @@ import * as Plan from './plan.js';
 import * as Sheets from './sheets.js';
 import './safety.js';
 import { $, el } from './dom.js';
-import { ALL_VIEW, BANDS_FT, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, middle, regionAt } from './regions.js';
+import { ALL_VIEW, AREA, BANDS_FT, DETAIL, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, cellsIn, inArea, middle, regionAt } from './regions.js';
+import { offerIntro } from './intro.js';
 import { WIND, addSymbols, buildStyle, fillLegend } from './style.js';
 
 const empty = { type: 'FeatureCollection', features: [] };
 const box = ([w, s, e, n]) => [[[w, s], [e, s], [e, n], [w, n], [w, s]]];
 const feature = (properties, type, coordinates) => ({ type: 'Feature', properties, geometry: { type, coordinates } });
-/** Area outlines and names, each with its sky at the picked hour, and a few towns to steer by. */
+/** The test area's outline, the passes with their sky at the picked hour, and a few towns to steer by. */
 const areasWith = (sky = []) => ({ type: 'FeatureCollection', features: [
-  ...REGIONS.flatMap((r, i) => [feature({ id: r.id }, 'Polygon', box(r.bounds)), feature({ id: r.id, name: r.name, sky: sky[i] ?? '' }, 'Point', middle(r))]),
+  feature({ outline: 1 }, 'LineString', box(AREA)[0]), ...REGIONS.map((r, i) => feature({ id: r.id, name: r.name, sky: sky[i] ?? '' }, 'Point', middle(r))),
   ...Object.entries(TOWNS).map(([town, at]) => feature({ town }, 'Point', at))] });
 const remembered = () => { try { return localStorage.getItem('area'); } catch { return null; } };
 const first = REGIONS.find((r) => r.id === remembered()) ?? REGIONS[0];
 
 maplibregl.addProtocol('slope', T.slopeProtocol);
-const wxCanvas = el('canvas', { width: 96, height: 120 });
+const wxCanvas = el('canvas', { width: 228, height: 156 });
 contour.workerUrl = T.fixedWorker(contour.workerUrl);
-const skyCanvas = el('canvas', { width: 132, height: 132 }), skyCorners = Wx.skyGrid(MAP_BOUNDS, []).corners;
+const skyCanvas = el('canvas', { width: 512, height: 512 }), skyCorners = Wx.skyGrid(MAP_BOUNDS, []).corners;
 const dem = new contour.DemSource({ url: T.TILE_URL, encoding: 'terrarium', maxzoom: 14, worker: true, cacheSize: 120, timeoutMs: 30000 });
 dem.setupMaplibre(maplibregl);
 const contourUrl = dem.contourProtocolUrl({
@@ -35,7 +36,7 @@ const contourUrl = dem.contourProtocolUrl({
 const map = new maplibregl.Map({
   container: 'map', bounds: first.view, maxBounds: MAP_BOUNDS, minZoom: 5.3, maxZoom: 17,
   dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
-  style: buildStyle({ bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: Wx.gridFor(first.bounds).corners, skyCanvas, skyCorners, areas: areasWith(), empty })
+  style: buildStyle({ bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: Wx.areaGrid(AREA).corners, skyCanvas, skyCorners, areas: areasWith(), empty })
 });
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
@@ -49,34 +50,45 @@ const loaded = new Promise((ok) => map.once('load', ok));
 $('s-close').onclick = () => $('sheet').close();
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').close(); });
 
-let sky = null, region = null, grid = null, danger = null, route = null, kind = 'cloud';
+let sky = null, here = false, grid = null, danger = null, route = null, kind = 'cloud';
 const center = () => { const c = map.getCenter(); return [c.lng, c.lat]; };
 const regional = () => map.getZoom() < REGIONAL;
 const picked = () => grid?.times[+$('hour').value] ?? Date.now();
 
-// ---- trails, water, names and trees, loaded for each area when you first go there ----
-const json = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); });
-const ground = { roads: { ...empty, features: [] }, water: { ...empty, features: [] }, places: { ...empty, features: [] } };
-const grounds = new Map();
-function loadGround(r) {
-  if (!grounds.has(r.id)) grounds.set(r.id, Promise.all(Object.keys(ground).map((k) => json(`data/${r.id}/${k}.geojson`))).then(async (parts) => {
-    await loaded;
-    Object.keys(ground).forEach((k, i) => { ground[k].features.push(...parts[i].features); map.getSource(k).setData(ground[k]); });
-  }).catch((e) => { grounds.delete(r.id); throw e; }));
-  return grounds.get(r.id);
+// ---- trails, water, names and trees, loaded cell by cell as you move ----
+const fill = (id, lists) => map.getSource(id).setData({ type: 'FeatureCollection', features: lists.flat() });
+Land.overview().then(async (fc) => { await loaded; map.getSource('over').setData(fc); }).catch((e) => console.warn('Base map:', e));
+const KEEP = 12, onMap = new Map(); // cells drawn now, least recently used first
+async function showGround() {
+  if (map.getZoom() < DETAIL - 0.2) return;
+  const b = map.getBounds(), view = cellsIn([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+  let changed = false;
+  await Promise.all(view.map(async (c) => {
+    const id = c.join('-'), seen = onMap.get(id);
+    onMap.delete(id);
+    onMap.set(id, seen ?? null);
+    if (seen !== undefined) return;
+    showForest(c).catch((e) => console.warn('Forest:', e));
+    try { onMap.set(id, await Land.groundOf(c)); changed = true; } catch (e) { onMap.delete(id); console.warn('Base map:', e); }
+  }));
+  for (const id of onMap.keys()) {
+    if (onMap.size <= Math.max(KEEP, view.length)) break;
+    onMap.delete(id);
+    if (map.getSource(`forest-${id}`)) { map.removeLayer(`forest-${id}`); map.removeSource(`forest-${id}`); }
+  }
+  if (changed) for (const k of ['roads', 'water', 'places']) fill(k, [...onMap.values()].filter(Boolean).map((g) => g[k]));
 }
-async function showForest(r) {
-  const f = await Land.forestLayer(r), id = `forest-${r.id}`;
-  await loaded;
-  if (map.getSource(id)) return;
+async function showForest(c) {
+  const f = await Land.forestLayer(c), id = `forest-${c.join('-')}`;
+  if (!onMap.has(c.join('-')) || map.getSource(id)) return;
   map.addSource(id, { type: 'canvas', animate: false, ...f });
-  map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-fade-duration': 0 } }, 'water');
+  map.addLayer({ id, type: 'raster', source: id, minzoom: DETAIL - 0.5, paint: { 'raster-fade-duration': 0 } }, 'water');
 }
 
 // ---- avalanche forecast for the zone under the map center ----
 let zoneJob = 0;
 async function loadDanger() {
-  const { fc, sample } = await Av.loadZones(), f = Av.pickZone(fc, center(), region?.zone), id = f ? +f.id : null;
+  const { fc, sample } = await Av.loadZones(), f = Av.pickZone(fc, center(), regionAt(...center())?.zone), id = f ? +f.id : null;
   if (danger && danger.zone?.id === id) return showDanger();
   const job = ++zoneJob;
   danger = f ? { zone: Av.readZone(f), sample, region: REGIONS.find((r) => r.center === f.properties.center_id) } : { zone: null };
@@ -112,7 +124,7 @@ function readout() {
   $('when').textContent = new Date(g.times[i]).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' });
   const w = Wx.weatherAt(g, i, ...center());
   const text = { cloud: `${Wx.isClear(w.cloud) ? 'Clear' : 'Cloudy'} · ${Math.round(w.cloud)}% cloud`, snow: `${w.snow24 < 1 ? w.snow24.toFixed(1) : Math.round(w.snow24)} in snow in 24 h`, wind: `${Wx.compass(w.dir)} ${Math.round(w.wind)}, gusts ${Math.round(w.gust)} mph` }[kind ?? 'cloud'];
-  $('wx-now').textContent = regional() ? (sky?.sample ? 'SAMPLE clouds, not real' : 'Forecast here ›') : region ? `${g.sample ? 'SAMPLE · ' : ''}${text} ›` : 'Forecast here ›';
+  $('wx-now').textContent = regional() ? (sky?.sample || g.sample ? 'SAMPLE clouds, not real' : 'Forecast here ›') : here ? `${g.sample ? 'SAMPLE · ' : ''}${text} ›` : 'Forecast here ›';
 }
 function showWeather() {
   if (!grid) return;
@@ -124,12 +136,12 @@ function showWeather() {
   if (patch) {
     Wx.drawLayer(wxCanvas, grid, kind, +$('hour').value);
     const src = map.getSource('weather');
-    src.setCoordinates(grid.geo.corners);
     src.play(); src.pause(); // uploads the canvas once, without redrawing every frame
   }
-  if (kind === 'wind') map.getSource('wind').setData(Wx.windArrows(grid, +$('hour').value));
+  showWind();
   map.triggerRepaint();
 }
+const showWind = () => { if (grid && kind === 'wind') map.getSource('wind').setData(Wx.windArrows(grid, +$('hour').value, here ? center() : null)); };
 /** Clouds are for choosing an area, so they show only when zoomed out. */
 function showSky() {
   const far = regional(), on = kind === 'cloud' && far;
@@ -141,7 +153,7 @@ function showSky() {
   map.setLayoutProperty('sky', 'visibility', kind === 'cloud' ? 'visible' : 'none');
   map.getSource('areas').setData(areasWith(on ? Wx.skyAt(sky, h) : []));
   if (!on) return;
-  Wx.drawSky(skyCanvas, sky, h);
+  Wx.drawSky(skyCanvas, sky, h, grid, +$('hour').value);
   const src = map.getSource('sky');
   src.play(); src.pause();
 }
@@ -150,17 +162,15 @@ function loadSky() {
   skyJob ??= Wx.loadSky(MAP_BOUNDS, REGIONS.map(middle)).then(async (s) => { await loaded; sky = s; showWeather(); });
 }
 const goRegional = () => map.fitBounds(ALL_VIEW, { duration: 0, padding: { top: 130, bottom: 40, left: 58, right: 58 } });
-const grids = new Map();
-async function loadWeather(r) {
-  if (!grids.has(r.id)) grids.set(r.id, Wx.loadGrid(r));
-  const g = await grids.get(r.id);
+const weather = Wx.loadGrid(AREA);
+async function startWeather() {
+  const g = await weather;
   await loaded;
-  if (region !== r) return;
-  const slider = $('hour'), at = grid ? picked() : Date.now(), last = g.times.length - 1;
+  const slider = $('hour'), last = g.times.length - 1;
   grid = g;
   slider.min = g.first;
   slider.max = last;
-  slider.value = Math.max(g.first, g.times.findLastIndex((t) => t <= at));
+  slider.value = Math.max(g.first, g.times.findLastIndex((t) => t <= Date.now()));
   slider.disabled = false;
   $('days').replaceChildren();
   for (let i = g.first; last - i >= 12; i += 24) { // the feed starts at Alaska midnight
@@ -200,20 +210,14 @@ pick.onchange = () => { const r = REGIONS.find((x) => x.id === pick.value); if (
 function arrive() {
   const far = regional(), r = (!far && regionAt(...center())) || null;
   if (far) loadSky();
-  if (r !== region || !pick.dataset.ready) {
-    region = r;
-    pick.dataset.ready = 'yes';
-    if (r) {
-      try { localStorage.setItem('area', r.id); } catch { /* not remembered */ }
-      loadGround(r).catch((e) => console.warn('Base map:', e));
-      showForest(r).catch((e) => console.warn('Forest:', e));
-      loadWeather(r).catch((e) => { console.warn(e); $('when').textContent = 'Weather unavailable'; });
-    }
-  }
+  here = inArea(...center());
+  if (r) try { localStorage.setItem('area', r.id); } catch { /* not remembered */ }
+  showGround();
   pick.value = far ? 'all' : r?.id ?? '';
-  if (!pins.length) far ? say('Where to ski?', 'Dark is clear, white is cloud, blue is snow or rain. Tap an area to go there.') : say('Tap the map to set your start', START_TEXT);
+  if (!pins.length) far ? say('Where to ski?', 'Dark is clear, white is cloud, blue is snow or rain. Tap the map to zoom in there.') : say('Tap the map to set your start', START_TEXT);
   readout();
   if (grid) showSky();
+  showWind();
   loadDanger().catch((e) => { console.warn(e); $('danger').lastElementChild.textContent = 'Avalanche danger unavailable'; });
 }
 
@@ -252,7 +256,7 @@ async function attach(r) {
     r.bands = BANDS_FT[r.zone.id] ?? r.bands;
     if (!sample) r.product = await Av.loadProduct(r.zone.center, r.zone.id);
   })];
-  if (area) jobs.push((grids.get(area.id) ?? grids.set(area.id, Wx.loadGrid(area)).get(area.id)).then((g) => { r.grid = g; }));
+  if (inArea(m.lon, m.lat)) jobs.push(weather.then((g) => { r.grid = g; }));
   for (const x of await Promise.allSettled(jobs)) if (x.reason) console.warn('Line data:', x.reason);
 }
 function showFlags() {
@@ -289,9 +293,9 @@ async function computeRoute() {
     const x0 = Math.floor(Math.min(a[0], b[0]) - pad), y0 = Math.floor(Math.min(a[1], b[1]) - pad);
     const w = Math.ceil(Math.max(a[0], b[0]) + pad) - x0, h = Math.ceil(Math.max(a[1], b[1]) + pad) - y0;
     const W = T.xToLon(x0, z), E = T.xToLon(x0 + w, z), N = T.yToLat(y0, z), S = T.yToLat(y0 + h, z);
-    const near = REGIONS.filter((q) => q.bounds[0] < E && q.bounds[2] > W && q.bounds[1] < N && q.bounds[3] > S);
-    const [heights, trees] = await Promise.all([T.heightWindow(x0 - 1, y0 - 1, w + 2, h + 2), Land.treesFor(near, x0, y0, w, h), ...near.map(loadGround)]);
-    const { roads, water } = ground;
+    const near = cellsIn([W, S, E, N]);
+    const [heights, trees, ...parts] = await Promise.all([T.heightWindow(x0 - 1, y0 - 1, w + 2, h + 2), Land.treesFor(near, x0, y0, w, h), ...near.map(Land.groundOf)]);
+    const roads = { features: parts.flatMap((p) => p.roads) }, water = { features: parts.flatMap((p) => p.water) };
     if (id !== job) return;
     const r = await inWorker({ id, heights, w, h, cell, step: w * h > 700000 ? 2 : 1, start: [a[0] - x0, a[1] - y0], end: [b[0] - x0, b[1] - y0],
       trees, ways: Land.linesFor(roads, x0, y0, w, h, Land.wayCode), creeks: Land.linesFor(water, x0, y0, w, h, Land.creekCode) }, [heights.buffer, trees.buffer]);
@@ -303,10 +307,10 @@ async function computeRoute() {
     if (id !== job) return;
     route = r;
     showFlags();
-    const over = r.samples.filter((p) => p.above).length * r.spacing, known = pins.every((p) => regionAt(p.getLngLat().lng, p.getLngLat().lat));
+    const over = r.samples.filter((p) => p.above).length * r.spacing, known = pins.every((p) => inArea(p.getLngLat().lng, p.getLngLat().lat));
     const s = r.stats, mi = (m) => (m / 1609.344).toFixed(1), ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
     say(`${mi(s.distance)} mi · ${ft(s.gain).toLocaleString()} ft up · about ${Math.floor(min / 60)} h ${min % 60} min`,
-      `${known ? `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.` : 'No trail or tree data outside the marked areas.'} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.`,
+      `${known ? `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.` : 'No trail or tree data outside the dashed line.'} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.`,
       [over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`].filter(Boolean).join('. '));
   } catch (e) {
     console.warn(e);
@@ -314,13 +318,14 @@ async function computeRoute() {
   } finally { if (id === job) $('busy').hidden = true; }
 }
 
+startWeather().catch((e) => { console.warn(e); $('when').textContent = 'Weather unavailable'; });
 loaded.then(() => {
   arrive();
   map.on('moveend', arrive);
   map.on('click', (e) => {
     if (regional()) { // too far out to plan: go to the area instead
-      const r = REGIONS.find((q) => { const a = map.project([q.bounds[0], q.bounds[3]]), b = map.project([q.bounds[2], q.bounds[1]]); return e.point.x > a.x - 25 && e.point.x < b.x + 25 && e.point.y > a.y - 25 && e.point.y < b.y + 25; });
-      return r ? goTo(r) : say('Zoom in to plan a line', 'Or tap one of the three marked areas.');
+      const r = REGIONS.find((q) => { const a = map.project([q.bounds[0], q.bounds[3]]), b = map.project([q.bounds[2], q.bounds[1]]); return e.point.x > a.x - 12 && e.point.x < b.x + 12 && e.point.y > a.y - 12 && e.point.y < b.y + 12; });
+      return r ? goTo(r) : map.jumpTo({ center: e.lngLat, zoom: 11 });
     }
     if (pins.length === 2) return;
     const pin = new maplibregl.Marker({ element: el(pins.length ? 'div.pin.end' : 'div.pin'), draggable: true }).setLngLat(e.lngLat).addTo(map);
@@ -330,6 +335,7 @@ loaded.then(() => {
     if (pins.length === 2) computeRoute();
     else say('Now tap your end point', 'You can drag either point later.');
   });
+  offerIntro({ map, hasRoute: () => !!route, regional });
   $('clear').onclick = () => {
     job++;
     pins.splice(0).forEach((p) => p.remove());
