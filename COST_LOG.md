@@ -82,7 +82,11 @@ About 12,000 output tokens, $0.90 and 8 minutes, including docs and push (last m
 
 About 33,000 output tokens, $3.00 and 42 minutes, including docs and push (last minutes estimated). Map data went from 142 MB to 246 MB: about 26 MB from the larger area, 78 MB from replacing 1,590 more faulty elevation tiles, most of them in the area already built. Outside services: $0.
 
-**All eight rounds: about 359,000 output tokens, 2 hours 52 minutes, $24.00.**
+## Round 9: Sun/Cloud tag (23 December 2026 UTC)
+
+About 6,000 output tokens, $0.50 and 4 minutes, including push (estimated at the end). Outside services: $0.
+
+**All nine rounds: about 365,000 output tokens, 2 hours 56 minutes, $24.50.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

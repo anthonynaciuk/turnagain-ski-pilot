@@ -130,7 +130,7 @@ function readout() {
   const g = grid, i = +$('hour').value;
   if (!g) return;
   $('when').textContent = new Date(g.times[i]).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' });
-  const w = atCenter(), text = w && { cloud: `${Wx.isClear(w.cloud) ? 'Clear' : 'Cloudy'} · ${Math.round(w.cloud)}% cloud`, snow: `${w.snow24 < 1 ? w.snow24.toFixed(1) : Math.round(w.snow24)} in snow in 24 h`, wind: `${Wx.compass(w.dir)} ${Math.round(w.wind)}, gusts ${Math.round(w.gust)} mph` }[kind ?? 'cloud'];
+  const w = atCenter(), text = w && { cloud: `${Wx.skyWord(w.cloud)} · ${Math.round(w.cloud)}% cloud`, snow: `${w.snow24 < 1 ? w.snow24.toFixed(1) : Math.round(w.snow24)} in snow in 24 h`, wind: `${Wx.compass(w.dir)} ${Math.round(w.wind)}, gusts ${Math.round(w.gust)} mph` }[kind ?? 'cloud'];
   $('wx-now').textContent = regional() ? (sky?.sample || g.sample ? 'SAMPLE clouds, not real' : 'Forecast here ›') : w ? `${g.sample || sky?.sample ? 'SAMPLE · ' : ''}${text} ›` : 'Forecast here ›';
 }
 function showWeather() {

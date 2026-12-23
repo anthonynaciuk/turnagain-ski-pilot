@@ -22,10 +22,11 @@ export function skyGrid([[w, s], [e, n]], places) {
   geo.points.push(...places);
   return geo;
 }
-/** The one clear-or-cloudy rule: area tags, the line check and, later, go alerts all use it. */
+/** The one yes-or-no rule for a clear sky: the line check and, later, go alerts use it. */
 export const isClear = (cloud) => cloud < 50;
 /** Precipitation is inches of water in the hour. */
-export const skyWord = (cloud, rain = 0) => (rain >= 0.02 ? 'Stormy' : isClear(cloud) ? 'Clear' : 'Cloudy');
+// The tag has a middle step, 30 to 70% cloud. isClear stays the yes-or-no rule at 50%.
+export const skyWord = (cloud, rain = 0) => (rain >= 0.02 ? 'Stormy' : cloud < 30 ? 'Clear' : cloud <= 70 ? 'Sun/Cloud' : 'Cloudy');
 
 export function gridUrl(geo) {
   return `${API}?${new URLSearchParams({

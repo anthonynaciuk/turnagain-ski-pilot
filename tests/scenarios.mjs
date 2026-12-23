@@ -68,7 +68,7 @@ const scenarios = {
     const cover = await p.evaluate(() => { const m = document.querySelector('#map').getBoundingClientRect(); return [...document.querySelectorAll('.top > *')].reduce((a, e) => { const r = e.getBoundingClientRect(); return a + r.width * r.height; }, 0) / (m.width * m.height); });
     console.log(`cards cover ${(cover * 100).toFixed(1)}% of the map`);
     assert.ok(cover < 0.1);
-    assert.match(await p.textContent('#wx-now'), /^Clear · 40% cloud/);
+    assert.match(await p.textContent('#wx-now'), /^Sun\/Cloud · 40% cloud/);
     assert.equal(await p.getAttribute('[data-wx=cloud]', 'aria-pressed'), 'false', 'no cloud shading at line level');
     const r = await route(p, 'pastoral', [-149.222, 60.779], [-149.1727, 60.7327]);
     assert.match(r.warn, /Avalanche slopes stand above/);
@@ -136,6 +136,8 @@ const scenarios = {
     assert.match(await p.textContent('#when'), /12 PM/);
     assert.deepEqual(await tags(), ['Front Range: Stormy', 'Hatcher Pass: Cloudy', 'Seward: Stormy', 'Summit Lake: Cloudy', 'Thompson Pass: Clear', 'Turnagain Pass: Stormy']);
     await shot(p, 'sky-weekend');
+    const opts = await p.$$eval('#region option:not([hidden])', (o) => o.map((x) => x.textContent));
+    assert.deepEqual(opts, ['All areas', 'Turnagain Pass', 'Hatcher Pass', 'Thompson Pass', 'Summit Lake', 'Seward', 'Front Range']);
     // the picture itself: bright over Hatcher, dark over Thompson
     const light = await p.evaluate(async () => { const m = window.__map, c = document.createElement('canvas'); await new Promise((ok) => { m.once('render', () => { c.width = m.getCanvas().width; c.height = m.getCanvas().height; c.getContext('2d').drawImage(m.getCanvas(), 0, 0); ok(); }); m.triggerRepaint(); });
       const k = c.width / m.getCanvas().clientWidth; return [[-148.3, 61.7], [-145.5, 60.95]].map((at) => { const q = m.project(at), d = c.getContext('2d').getImageData(q.x * k - 6, q.y * k - 6, 12, 12).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += (d[i] + d[i + 1] + d[i + 2]) / 3; return s / (d.length / 4); }); });
@@ -203,7 +205,7 @@ const scenarios = {
     await p.waitForTimeout(2500); await settle(p); await shot(p, 'between');
     const n = await p.evaluate(() => ['creek', 'peak-name'].map((l) => window.__map.queryRenderedFeatures({ layers: [l] }).length));
     assert.ok(n[0] > 5 && n[1] > 2, n.join());
-    assert.match(await p.textContent('#wx-now'), /^Clear · 40% cloud/);
+    assert.match(await p.textContent('#wx-now'), /^Sun\/Cloud · 40% cloud/);
     for (let i = 0; i < 16; i++) { await p.evaluate((k) => window.__map.jumpTo({ center: [-149.4 + k * 0.26, 61.2], zoom: 11 }), i); await p.waitForTimeout(250); } // old cells are let go
     await p.waitForTimeout(1500); await settle(p); await shot(p, 'between-east');
     assert.ok(await p.evaluate(() => Object.keys(window.__map.getStyle().sources).filter((s) => s.startsWith('forest')).length) <= 13);

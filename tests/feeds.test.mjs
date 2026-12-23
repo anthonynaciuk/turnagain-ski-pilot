@@ -142,6 +142,8 @@ test('regional sky: one request for the grid and the six areas, one clear-or-clo
   assert.deepEqual(Wx.skyAt(g, 90).slice(0, 3), ['Stormy', 'Cloudy', 'Clear']);
   assert.equal(Wx.skyAt(g, 90).length, 6);
   assert.deepEqual([49, 50].map(Wx.isClear), [true, false]);
+  assert.deepEqual([29, 30, 70, 71].map((c) => Wx.skyWord(c)), ['Clear', 'Sun/Cloud', 'Sun/Cloud', 'Cloudy']);
+  assert.equal(Wx.skyWord(50, 0.02), 'Stormy');
 });
 
 test('a level is read from a summary only when the text states it', () => {
