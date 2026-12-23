@@ -1,0 +1,59 @@
+# Turnagain Ski Pilot
+
+A phone-first map for ski touring at Turnagain Pass, Alaska. It is a pilot (about 5% of a full route finder) built to measure build cost. Static files only: no backend, no keys, no paid services, no build step.
+
+![Screenshots](docs/screenshot.png)
+
+**Planning aid only.** The track finder reads slope angle and nothing else. It does not know about snowpack, runouts, cornices, creeks, tree cover or slopes above you. It will happily route up a flat valley floor under big avalanche paths. Read the full forecast and make your own call.
+
+## What it does
+
+| Feature | How |
+|---|---|
+| Dark shaded relief | MapLibre GL JS 6.23.1, bundled in `vendor/` |
+| Slope angle, 27° to 50°+ | Computed in the browser from AWS Terrain Tiles at about 9 m per pixel. Zoomed out, each pixel shows the steepest ground it covers |
+| Avalanche danger | avalanche.org feed for the zone containing Turnagain Pass. Expired, undated or missing ratings are marked not current |
+| Clouds, 6 days | Open-Meteo, hourly, 25 points, answer kept for one hour |
+| Up-track | Tap start, tap end. Cost rises steeply above 25°. Ground of 45° or more is blocked, except within about 40 m of your two points |
+
+If a feed cannot be reached, the app shows invented data labelled **SAMPLE**.
+
+## Test status (22 December 2026)
+
+- 16 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
+- avalanche.org: **tested live** in the browser.
+- Open-Meteo: a real answer was fetched, then replayed through the app in a browser. A **direct live fetch from the browser is not yet confirmed**: the shared cloud address used for building had hit the free daily limit. If clouds say SAMPLE on your phone, that fetch is failing.
+- **Not tested on a real Android phone.** Checked only in desktop Chromium emulating one.
+- Peak heights in the elevation data are within 16 m of published heights at the three peaks checked.
+
+## Known limits
+
+- The feed gives one danger rating for the day, not ratings by elevation band.
+- Clouds come from a coarse weather model. Expect valley-scale trends, not individual ridges.
+- The red line is a corridor. It does not draw switchbacks. Time uses the Munter method (4 units an hour) with no breaks or trail-breaking.
+- Local names such as Sunburst, Magnum, Cornbiscuit, Eddies and Seattle Ridge are missing: the open data used has no points for them. Add them to `data/places.geojson`.
+- Straight-line distance is capped at 7.5 miles. There is no offline mode.
+
+## Run it locally
+
+    npm start        # then open http://localhost:8080
+    npm test
+
+## Free hosting
+
+**GitHub Pages** (needs a public repo on a free GitHub account)
+1. Open the repo on GitHub: **Settings**, then **Pages**.
+2. Under *Build and deployment*, set Source to **Deploy from a branch**.
+3. Choose branch **main**, folder **/ (root)**, then **Save**.
+4. In a minute or two the address appears at the top of that page: `https://<your-user>.github.io/<repo>/`.
+
+**Cloudflare Pages** (works with a private repo)
+1. Sign in at dash.cloudflare.com, then **Workers & Pages**, **Create**, **Pages**, **Connect to Git**.
+2. Pick this repo. Framework preset **None**, build command **empty**, output directory **/**.
+3. **Save and Deploy**. The address is `https://<project>.pages.dev`.
+
+On Android, open the address in Chrome, then menu, **Add to Home screen**.
+
+## Data credits
+
+Elevation: AWS Terrain Tiles (USGS 3DEP and others). Roads, trails and most peaks: © OpenStreetMap contributors (ODbL) through Overture Maps. Tincan Peak height: USGS GNIS. Danger: avalanche.org and the Chugach National Forest Avalanche Center. Weather: Open-Meteo (CC BY 4.0, free tier is non-commercial). MapLibre GL JS: BSD-3-Clause.

@@ -1,0 +1,19 @@
+{
+  "type": "FeatureCollection",
+  "features": [{
+    "type": "Feature",
+    "id": 0,
+    "properties": {
+      "name": "Turnagain Pass (SAMPLE)",
+      "center_id": "SAMPLE",
+      "travel_advice": "Invented text for testing the layout. Not a forecast.",
+      "danger": "considerable",
+      "danger_level": 3,
+      "link": "https://www.cnfaic.org/",
+      "start_date": null,
+      "end_date": null,
+      "warning": { "product": null }
+    },
+    "geometry": { "type": "Polygon", "coordinates": [[[-149.5, 60.6], [-148.9, 60.6], [-148.9, 61.0], [-149.5, 61.0], [-149.5, 60.6]]] }
+  }]
+}

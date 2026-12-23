@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../js/terrain.js';
+import * as R from '../js/route.js';
+
+// Build bordered heights from a function of ground metres.
+const field = (w, h, cell, f) => {
+  const a = new Float32Array((w + 2) * (h + 2));
+  for (let r = 0; r < h + 2; r++) for (let c = 0; c < w + 2; c++) a[r * (w + 2) + c] = f((c - 1) * cell, (r - 1) * cell);
+  return a;
+};
+
+test('terrarium decoding', () => {
+  assert.equal(T.decodeTerrarium(new Uint8ClampedArray([131, 232, 128, 255]))[0], 1000.5);
+});
+test('slope of a known plane is exact in any direction', () => {
+  for (const deg of [0, 27, 38, 50]) for (const az of [0, 0.7, 2]) {
+    const t = Math.tan((deg * Math.PI) / 180);
+    const s = T.slopeFromHeights(field(8, 8, 9, (x, y) => t * (x * Math.cos(az) + y * Math.sin(az))), 8, 8, () => 9);
+    for (const v of s) assert.ok(Math.abs(v - deg) < 0.05, `${v} vs ${deg}`);
+  }
+});
+test('mercator round trip and ground resolution at 60.8N', () => {
+  assert.ok(Math.abs(T.xToLon(T.lonToX(-149.2, 13), 13) + 149.2) < 1e-9);
+  assert.ok(Math.abs(T.yToLat(T.latToY(60.8, 13), 13) - 60.8) < 1e-9);
+  assert.ok(Math.abs(T.metresPerPixel(T.latToY(60.8, 13), 13) - 9.32) < 0.02);
+});
+test('colours step at class limits, transparent below 27', () => {
+  const c = T.colorizeSlope(new Float32Array([26.9, 27, 36, 60]));
+  assert.equal(c[3], 0);
+  assert.deepEqual([...c.slice(4, 7)], [242, 230, 0]);
+  assert.deepEqual([...c.slice(8, 11)], [232, 37, 27]);
+  assert.deepEqual([...c.slice(12, 15)], [61, 61, 245]);
+});
+test('zooming out keeps the steepest pixel', () => {
+  const kids = [0, 1, 2, 3].map(() => new Float32Array(65536));
+  kids[3][65535] = 48;
+  const p = T.poolChildren(kids);
+  assert.equal(p[65535], 48);
+  assert.equal(p.reduce((a, b) => a + b), 48);
+});
+test('slope cost rises with angle and blocks 45+', () => {
+  for (let d = 1; d < 45; d++) assert.ok(R.slopeCost(d) >= R.slopeCost(d - 1));
+  assert.equal(R.slopeCost(45), Infinity);
+});
+test('route on flat ground is about straight', () => {
+  const r = R.solve({ heights: field(100, 100, 9, () => 100), w: 100, h: 100, cell: 9, step: 1, start: [5, 50], end: [95, 50] });
+  assert.ok(Math.abs(r.stats.distance - 810) < 2);
+  assert.equal(r.stats.gain, 0);
+});
+// A 40 degree wall across the middle with one gentle ramp at the far side.
+const wall = (x, y) => {
+  const steep = Math.max(0, Math.min(180, (y - 400) * Math.tan((40 * Math.PI) / 180)));
+  const ramp = Math.max(0, Math.min(180, (y - 100) * Math.tan((12 * Math.PI) / 180)));
+  const k = Math.max(0, Math.min(1, (x - 1100) / 300));
+  return 100 + steep * (1 - k) + ramp * k;
+};
+test('route detours to the low-angle ramp instead of climbing a 40 degree wall', () => {
+  for (const step of [1, 2]) {
+    const r = R.solve({ heights: field(200, 120, 9, wall), w: 200, h: 120, cell: 9, step, start: [40, 5], end: [40, 110] });
+    assert.ok(r.stats.maxSlope < 30, `step ${step}: ${r.stats.maxSlope}`);
+    assert.ok(Math.abs(r.stats.gain - 180) < 8, `gain ${r.stats.gain}`);
+  }
+});
+test('no route when a 60 degree wall blocks everything', () => {
+  const f = (x, y) => 100 + Math.max(0, Math.min(300, (y - 400) * Math.tan(Math.PI / 3)));
+  assert.equal(R.solve({ heights: field(80, 120, 9, f), w: 80, h: 120, cell: 9, step: 1, start: [40, 5], end: [40, 110] }), null);
+});

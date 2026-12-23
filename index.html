@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B1016">
+<title>Turnagain Ski Pilot</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'><path d='M1 15L7 4l3 5 2-3 5 9z' fill='none' stroke='%23FF453A' stroke-width='1.5'/></svg>">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="map" aria-label="Map of Turnagain Pass"></div>
+
+<header>
+  <button id="danger" class="pill" type="button" aria-haspopup="dialog"><i></i><span>Loading avalanche danger…</span></button>
+  <div class="toggles" role="group" aria-label="Layers">
+    <button id="t-slope" type="button" aria-pressed="true">Slope</button>
+    <button id="t-cloud" type="button" aria-pressed="true">Clouds</button>
+  </div>
+</header>
+
+<aside id="legend" aria-label="Slope angle legend, degrees"><b>SLOPE°</b></aside>
+<div id="busy" role="status" hidden></div>
+
+<section id="panel">
+  <div id="route">
+    <div><strong id="r-title">Tap the map to set your start</strong><span id="r-text">Then tap your end point. The track prefers low-angle ground.</span></div>
+    <button id="clear" type="button" hidden>Clear</button>
+  </div>
+  <p id="r-warn" hidden></p>
+  <div id="wx">
+    <div class="row"><span id="when">Loading clouds…</span><span id="cloud-now"></span></div>
+    <div id="days" aria-hidden="true"></div>
+    <input id="hour" type="range" min="0" max="143" value="0" step="1" aria-label="Forecast hour" disabled>
+  </div>
+  <p class="fine">Planning aid only. It does not check snowpack, runouts or slopes above you. Unshaded terrain is not rated safe.</p>
+</section>
+
+<dialog id="sheet" aria-labelledby="s-title">
+  <h2 id="s-title"></h2>
+  <p id="s-status"></p>
+  <p id="s-advice"></p>
+  <p id="s-dates"></p>
+  <div class="row"><a id="s-link" target="_blank" rel="noopener">Read the full forecast</a><button id="s-close" type="button">Close</button></div>
+</dialog>
+<noscript>This map needs JavaScript.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

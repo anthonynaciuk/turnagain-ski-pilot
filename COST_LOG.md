@@ -1,0 +1,28 @@
+# Cost log
+
+Measured from the Claude Code session log with `tools/session_cost.py`. Model: Claude Opus 5.6. Dollars are what the same tokens cost at API list price ($4 input, $8 one-hour cache write, $0.20 cache read, $20 output, per million). On a Claude subscription you pay with plan usage instead.
+
+| Piece | Output tokens | Agent time | List price |
+|---|---:|---:|---:|
+| Setup, API docs, mockup review, place data | 8,400 | 1 min 46 s | $0.92 |
+| Map data (roads, trails, peaks) * | 2,200 | 17 s | $0.07 |
+| Slope shading * | 5,300 | 41 s | $0.18 |
+| Up-track engine * | 6,900 | 53 s | $0.23 |
+| Clouds and 6-day scrubber * | 3,100 | 20 s | $0.09 |
+| Avalanche danger * | 3,100 | 20 s | $0.09 |
+| Map, dark look, panel * | 5,800 | 38 s | $0.18 |
+| Tap-to-route interface * | 1,900 | 12 s | $0.06 |
+| Browser test script * | 1,400 | 9 s | $0.04 |
+| Debugging, visual fixes, extra scenarios | 5,400 | 2 min 25 s | $0.52 |
+| Price research | 3,500 | 50 s | $0.26 |
+| Live feed testing | 6,100 | about 3 min 20 s | $1.67 |
+| Docs, commit, push (estimate) | 8,000 | about 1 min 15 s | $0.30 |
+| **Total** | **about 61,000** | **about 13 min** | **about $4.60** |
+
+\* These were written in two large steps. The step totals are measured (14,377 and 15,288 tokens). The split between pieces is by file size, so treat it as approximate.
+
+Notes
+- About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.
+- About $1.20 of "live feed testing" came from one 73-minute wait for an approval. The saved context expired and had to be stored again. The wait is left out of agent time.
+- Outside services: $0.
+- **Your time is not measured** (approvals, reviewing, field testing).
