@@ -105,7 +105,9 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       { id: 'area-name', type: 'symbol', source: 'areas', filter: ['has', 'sky'], maxzoom: 10,
         layout: { 'text-field': ['format', ['get', 'name'], {}, ['case', ['==', ['get', 'sky'], ''], '', ['concat', '\n', ['get', 'sky']]],
           { 'font-scale': 1.25, 'text-color': ['match', ['get', 'sky'], 'Clear', '#ffe04a', 'Stormy', '#a9c4ff', '#fff'] }],
-        'text-font': FONT, 'text-size': 15, 'text-allow-overlap': true, 'text-ignore-placement': false, 'text-padding': 6 }, paint: { ...HALO, 'text-color': '#8fd3ff', 'text-halo-width': 2.4 } },
+        'text-font': FONT, 'text-size': 13.5, 'text-line-height': 1.1, 'text-allow-overlap': true,
+        // close neighbours sit on opposite sides: Turnagain to the right of its pass, the rest centered
+        'text-anchor': ['match', ['get', 'id'], 'turnagain', 'bottom-left', 'center'], 'text-offset': ['match', ['get', 'id'], 'turnagain', ['literal', [2.6, 0.6]], ['literal', [0, 0]]], 'text-ignore-placement': false, 'text-padding': 6 }, paint: { ...HALO, 'text-color': '#8fd3ff', 'text-halo-width': 2.4 } },
       text('peak-name', 'places', kind('peak'), zoom(11, 11, 14, 13), HALO, { 'icon-image': 'peak', 'text-anchor': 'top', 'text-offset': [0, 0.5] }, { minzoom: DETAIL })
     ]
   };

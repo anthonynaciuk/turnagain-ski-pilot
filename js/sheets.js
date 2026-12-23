@@ -49,11 +49,12 @@ export function dangerRose({ zone, product, sample }, size, north = false) {
 
 const observations = (region) => region && el('p', link(region.obs, 'Recent observations'), el('span.mute', ' on the center’s own site. They are not in the public feed.'));
 
-export function dangerSheet({ zone, sample, product, failed, region, now = Date.now() }) {
+export function dangerSheet({ zone, sample, product, failed, loading, region, now = Date.now() }) {
   if (sample) return openSheet(zone.name, el('div.box.bad', el('strong', 'Made-up sample'), 'avalanche.org could not be reached. Do not use this rating.'), link(region?.obs ?? Av.CENTER_URL, 'Open the avalanche center'));
   const bands = BANDS_FT[zone.id], names = bands ? bandNames(bands) : ['Below treeline', 'Treeline', 'Alpine'];
   const body = [];
   if (failed) body.push(el('div.box.warn', 'The full forecast could not be loaded. Use the link below.'));
+  else if (loading) body.push(el('p.mute', 'Loading the forecast…'));
   else if (!product) body.push(el('div.box.warn', el('strong', 'No forecast in the last 7 days'), 'No rating does not mean low danger.'));
   else {
     const live = !!product.expires && now < +product.expires;
@@ -63,7 +64,8 @@ export function dangerSheet({ zone, sample, product, failed, region, now = Date.
     if (product.today?.some(Boolean)) body.push(el('h3', 'Danger by elevation'), el('div.bands',
       el('div.mute', el('span', ''), el('span', live ? 'Now' : 'Then'), el('span', product.tomorrow ? 'Next day' : '')),
       [2, 1, 0].map((b) => el('div', el('span', names[b]), chip(product.today[b]), product.tomorrow ? chip(product.tomorrow[b]) : ''))));
-    else body.push(el('div.box.warn', el('strong', 'No danger rating issued'), 'This center published a summary without a rating. No rating does not mean low danger.'));
+    else if (zone.fromText) body.push(el('div.box.warn', el('strong', `${zone.label}, read from the text`), 'The center gave no rating by elevation. The app found this level in the written summary below. Read it yourself before you rely on it.'));
+    else body.push(el('div.box.warn', el('strong', 'No danger rating issued'), 'The center published a written summary and it does not name a danger level. No rating does not mean low danger.'));
     if (product.bottomLine) body.push(el('h3', 'Bottom line'), el('p', product.bottomLine));
     if (product.problems.length) body.push(el('h3', 'Avalanche problems'), el('p.mute', 'Orange shows the aspects. Center of the circle is the highest ground.'));
     for (const p of product.problems) body.push(el('div.box', el('div.prob', rose(p), el('div', el('strong', p.name),
@@ -96,7 +98,7 @@ export function terrainFlags(route) {
   return out;
 }
 
-export function lineSheet({ route, time, product, zone, bands, grid }) {
+export function lineSheet({ route, time, product, zone, bands, assumed, grid }) {
   const { samples, spacing, stats } = route, up = Plan.climbTime(stats, settings().pace), body = [];
   const ratings = Av.ratingsAt(product, time), flags = terrainFlags(route), problems = ratings ? Plan.problemStretches(samples, spacing, product, bands) : [];
   body.push(el('p.mute', `If you start climbing ${dayTime(time)}. Move the slider on the map to change it.`));
@@ -107,7 +109,9 @@ export function lineSheet({ route, time, product, zone, bands, grid }) {
     const used = [2, 1, 0].filter((b) => samples.some((s) => Av.bandOf(s.elev * FT, bands) === b));
     body.push(el('div.bands', used.map((b) => el('div', el('span', bandNames(bands)[b]), chip(ratings[b]), el('span.mute', mi(Plan.lengthWhere(samples, spacing, (s) => Av.bandOf(s.elev * FT, bands) === b)))))));
     if (time >= +product.expires) body.push(el('p.mute', 'This is the center’s outlook for the next day. Read the new forecast before you go.'));
-  } else body.push(el('div.box.warn', el('strong', 'No rating for this time'), `${zone?.name ?? 'This area'} has no danger rating that covers it. That does not mean low danger.`));
+    if (assumed) body.push(el('p.mute', 'Elevation cutoffs are assumed to match Turnagain Pass. Check them in the full forecast.'));
+  } else if (zone?.fromText && time < +zone.expires) body.push(el('div.box.warn', el('strong', `${zone.label}, read from the text`), 'The center gave no rating by elevation. This comes from its written summary, so read that first.'));
+  else body.push(el('div.box.warn', el('strong', 'No rating for this time'), `${zone?.name ?? 'This area'} has no danger rating that covers it. That does not mean low danger.`));
 
   if (ratings) {
     body.push(el('h3', 'Crosses forecast problems'));

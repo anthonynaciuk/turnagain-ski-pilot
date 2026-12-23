@@ -30,7 +30,7 @@ function start({ map, regional, hasRoute }, again) {
   const steps = [
     { title: 'Plan your first line', text: 'This takes about a minute. You’ll check the sky, read the avalanche forecast and draw a line up Tincan. Follow the arrows.',
       enter: () => { clear(); view(REGIONS[0].view, 0); if (!on('t-slope')) $('t-slope').click(); } },
-    { title: 'Start with the sky', tap: 'Tap Clouds', text: 'It zooms out to show Turnagain, Hatcher and Thompson together.',
+    { title: 'Start with the sky', tap: 'Tap Clouds', text: 'It zooms out to show all six ski areas together.',
       at: () => { const r = document.querySelector('[data-wx=cloud]').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; }, done: regional },
     { title: 'Read the clouds', text: 'Dark is clear. White is cloud. Blue is snow or rain. Each pass is also tagged Clear, Cloudy or Stormy.', at: box('sky-legend'), low: true },
     { title: 'Look ahead six days', tap: 'Tap a day, or drag the slider', text: 'Clouds, snow, wind and the avalanche rating all follow this time.',

@@ -54,6 +54,60 @@
     }
    },
    "geometry": null
+  },
+  {
+   "type": "Feature",
+   "id": 2816,
+   "properties": {
+    "name": "Summit Lake (SAMPLE)",
+    "center_id": "CNFAIC",
+    "travel_advice": "Invented text for testing the layout. Not a forecast.",
+    "danger": "considerable",
+    "danger_level": 3,
+    "link": "https://www.cnfaic.org/",
+    "start_date": null,
+    "end_date": null,
+    "warning": {
+     "product": null
+    }
+   },
+   "geometry": null
+  },
+  {
+   "type": "Feature",
+   "id": 2817,
+   "properties": {
+    "name": "Seward and Lost Lake (SAMPLE)",
+    "center_id": "CNFAIC",
+    "travel_advice": "Invented text for testing the layout. Not a forecast.",
+    "danger": "considerable",
+    "danger_level": 3,
+    "link": "https://www.cnfaic.org/",
+    "start_date": null,
+    "end_date": null,
+    "warning": {
+     "product": null
+    }
+   },
+   "geometry": null
+  },
+  {
+   "type": "Feature",
+   "id": 2818,
+   "properties": {
+    "name": "Chugach State Park (SAMPLE)",
+    "center_id": "CNFAIC",
+    "travel_advice": "Invented text for testing the layout. Not a forecast.",
+    "danger": "considerable",
+    "danger_level": 3,
+    "link": "https://www.cnfaic.org/",
+    "start_date": null,
+    "end_date": null,
+    "warning": {
+     "product": null
+    }
+   },
+   "geometry": null
   }
  ]
 }

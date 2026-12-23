@@ -8,7 +8,7 @@ import * as Plan from './plan.js';
 import * as Sheets from './sheets.js';
 import './safety.js';
 import { $, el } from './dom.js';
-import { ALL_VIEW, AREA, BANDS_FT, DETAIL, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, cellsIn, inArea, middle, regionAt } from './regions.js';
+import { ALL_VIEW, AREA, ASSUMED_BANDS, BANDS_FT, DETAIL, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, cellsIn, inArea, middle, regionAt } from './regions.js';
 import { offerIntro } from './intro.js';
 import { WIND, addSymbols, buildStyle, fillLegend } from './style.js';
 
@@ -88,7 +88,8 @@ async function showForest(c) {
 }
 
 // ---- avalanche forecast for the zone under the map center ----
-let zoneJob = 0;
+let zoneJob = 0, sheetFor = null;
+$('sheet').addEventListener('close', () => { sheetFor = null; });
 async function loadDanger() {
   const { fc, sample } = await Av.loadZones(), f = Av.pickZone(fc, center(), regionAt(...center())?.zone), id = f ? +f.id : null;
   if (danger && danger.zone?.id === id) return showDanger();
@@ -98,26 +99,31 @@ async function loadDanger() {
   showFlags();
   if (!f || sample) return;
   const mine = danger;
-  try { mine.product = await Av.loadProduct(mine.zone.center, id); } catch (e) { console.warn(e); mine.failed = true; }
+  mine.loading = true;
+  try { mine.product = await Av.loadProduct(mine.zone.center, id); mine.zone = Av.withText(mine.zone, mine.product); } catch (e) { console.warn(e); mine.failed = true; }
+  mine.loading = false;
   if (job === zoneJob) { showDanger(); showFlags(); }
+  if ($('sheet').open && sheetFor === mine) Sheets.dangerSheet(mine); // opened before the forecast arrived
 }
 function showDanger() {
   const { zone: z, sample, product } = danger, pill = $('danger'), [icon, text] = pill.children;
+  const { loading } = danger;
   let status = 'No forecast here', full = 'No avalanche forecast here';
   if (z) {
     status = z.label; full = `${z.label} avalanche danger`;
     if (sample) full = status = `SAMPLE, not a forecast: ${z.label}`;
-    else if (!z.current) full = status = product?.expires && +product.expires < Date.now() ? 'Forecast expired' : 'No danger rating';
+    else if (!z.current) full = status = product?.expires && +product.expires < Date.now() ? 'Forecast expired' : loading ? 'Loading…' : product?.type === 'summary' ? 'Summary, no rating' : 'No danger rating';
+    if (z.fromText) { status += ' (from text)'; full += ', read from the written summary'; }
     if (z.warning && !sample) { status += ' · Avalanche warning'; full += ', avalanche warning'; }
   }
   text.textContent = status;
   pill.setAttribute('aria-label', full);
-  pill.classList.toggle('not-current', !z?.current || !!sample);
+  pill.classList.toggle('not-current', !z?.current || !!sample || !!z.fromText);
   icon.replaceChildren(Sheets.dangerRose(danger, 34));
   pill.disabled = !z;
   pill.hidden = regional(); // zoomed out there is no one zone to rate
 }
-$('danger').onclick = () => { if (danger?.zone) Sheets.dangerSheet(danger); };
+$('danger').onclick = () => { if (danger?.zone) { sheetFor = danger; Sheets.dangerSheet(danger); } };
 
 // ---- weather layers and the time slider ----
 function readout() {
@@ -251,7 +257,8 @@ async function attach(r) {
     if (!f) return;
     r.zone = Av.readZone(f);
     r.bands = BANDS_FT[r.zone.id] ?? r.bands;
-    if (!sample) r.product = await Av.loadProduct(r.zone.center, r.zone.id);
+    r.assumed = ASSUMED_BANDS.has(r.zone.id);
+    if (!sample) { r.product = await Av.loadProduct(r.zone.center, r.zone.id); r.zone = Av.withText(r.zone, r.product); }
   })];
   jobs.push((inArea(m.lon, m.lat) ? weather : wideWeather).then((g) => { r.grid = g; }));
   for (const x of await Promise.allSettled(jobs)) if (x.reason) console.warn('Line data:', x.reason);
@@ -321,7 +328,8 @@ loaded.then(() => {
   map.on('moveend', arrive);
   map.on('click', (e) => {
     if (regional()) { // too far out to plan: go to the area instead
-      const r = REGIONS.find((q) => { const a = map.project([q.bounds[0], q.bounds[3]]), b = map.project([q.bounds[2], q.bounds[1]]); return e.point.x > a.x - 12 && e.point.x < b.x + 12 && e.point.y > a.y - 12 && e.point.y < b.y + 12; });
+      const far = (q) => { const p = map.project(middle(q)); return Math.hypot(p.x - e.point.x, p.y - e.point.y); };
+      const [r] = REGIONS.filter((q) => { const a = map.project([q.bounds[0], q.bounds[3]]), b = map.project([q.bounds[2], q.bounds[1]]); return e.point.x > a.x - 12 && e.point.x < b.x + 12 && e.point.y > a.y - 12 && e.point.y < b.y + 12; }).sort((a, b) => far(a) - far(b));
       return r ? goTo(r) : map.jumpTo({ center: e.lngLat, zoom: 11 });
     }
     if (pins.length === 2) return;

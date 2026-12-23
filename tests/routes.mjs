@@ -20,7 +20,11 @@ export const ROUTES = [
   ['Hatcher: Gold Mint lot up the valley', [-149.1969, 61.7785], [-149.0790, 61.8480]],
   ['Hatcher: Fishhook to Marmot', [-149.2651, 61.7666], [-149.2549, 61.7824]],
   ['Thompson: Worthington lot to Girls Mountain', [-145.7138, 61.1665], [-145.7763, 61.1821]],
-  ['Thompson: pass lot, north side', [-145.7364, 61.1319], [-145.7650, 61.1480]]
+  ['Thompson: pass lot, north side', [-145.7364, 61.1319], [-145.7650, 61.1480]],
+  ['Summit Lake: Tenderfoot lot up the east side', [-149.48382, 60.65918], [-149.4480, 60.6500]],
+  ['Seward: Lost Lake trail lot to the alpine', [-149.43581, 60.15459], [-149.4200, 60.2150]],
+  ['Front Range: Glen Alps lot to Flattop', [-149.67939, 61.10352], [-149.6670, 61.0895]],
+  ['Front Range: Arctic Valley lot to Rendezvous Peak', [-149.53361, 61.24668], [-149.50637, 61.25011]]
 ];
 const cut = `
 import sys,io,os,struct,urllib.request,numpy as np

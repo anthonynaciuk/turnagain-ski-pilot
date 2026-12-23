@@ -58,11 +58,29 @@ export function pickProduct(list, zoneId) {
     .sort((a, b) => +date(b.published_time) - +date(a.published_time))[0];
 }
 
+/** The danger level a text-only summary states, or 0. It must say so outright ("danger is moderate", "LOW avalanche
+ *  danger"); the highest one counts. Nothing is guessed from wording such as "easy to trigger", and sentences about
+ *  schedules, other days or what-ifs are skipped. */
+export function levelInText(text) {
+  const W = '(low|moderate|considerable|high|extreme)', skip = /\b(mean|means|period|periods|publish|published|scale|ratings? begin|if|could|may|might|yesterday|tomorrow|tonight|later|was|were|had|last|until|not|no longer|drop|rise|increase|decrease)\b|n[’']t\b/i;
+  const says = [new RegExp(`\\b(?:danger|hazard)(?: rating| level)?(?: (?:is|remains|stays|today is))?:? (?:(?:at|rated|still|now|generally|overall) )*${W}\\b`, 'gi'), new RegExp(`\\b${W} (?:avalanche )?(?:danger|hazard)\\b`, 'gi')];
+  let top = 0;
+  for (const s of text.split(/(?<=[.!?])\s+|\s\|\s/)) if (!skip.test(s)) for (const re of says) for (const m of s.matchAll(re)) top = Math.max(top, LEVELS.findIndex((l) => l.toLowerCase() === m[1].toLowerCase()));
+  return top;
+}
+/** A zone whose center gave no rating but whose current summary states a level in words. */
+export function withText(zone, product, now = Date.now()) {
+  const n = product?.textLevel;
+  if (zone.current || !n || !product.expires || +product.expires <= now) return zone;
+  return { ...zone, level: n, label: LEVELS[n], color: COLORS[n], current: true, fromText: true, expires: product.expires };
+}
+
 export function readProduct(p) {
   const day = (d) => { const r = p.danger?.find((x) => x.valid_day === d); return r ? BANDS.map((b) => level(r[b])) : null; };
   return {
     type: p.product_type, author: p.author ?? '', issued: date(p.published_time), expires: date(p.expires_time),
     today: day('current'), tomorrow: day('tomorrow'),
+    textLevel: p.product_type === 'summary' ? levelInText(`${plain(p.bottom_line)} | ${plain(p.hazard_discussion)}`) : 0,
     bottomLine: plain(p.bottom_line), discussion: plain(p.hazard_discussion),
     problems: (p.forecast_avalanche_problems ?? []).sort((a, b) => a.rank - b.rank).map((q) => ({
       name: q.name, likelihood: q.likelihood ?? '', size: (q.size ?? []).map(Number), text: plain(q.discussion),

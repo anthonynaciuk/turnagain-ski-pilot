@@ -78,7 +78,11 @@ About 14,000 output tokens, $0.80 and 9 minutes, including docs and push (last m
 
 About 12,000 output tokens, $0.90 and 8 minutes, including docs and push (last minute estimated). Cards over the map went from 16% to 9% of it on a 390-pixel-wide phone. Map data: no change. Outside services: $0.
 
-**All seven rounds: about 326,000 output tokens, 2 hours 10 minutes, $21.00.**
+## Round 8: south to Seward, three more avalanche zones (23 December 2026 UTC)
+
+About 33,000 output tokens, $3.00 and 42 minutes, including docs and push (last minutes estimated). Map data went from 142 MB to 246 MB: about 26 MB from the larger area, 78 MB from replacing 1,590 more faulty elevation tiles, most of them in the area already built. Outside services: $0.
+
+**All eight rounds: about 359,000 output tokens, 2 hours 52 minutes, $24.00.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

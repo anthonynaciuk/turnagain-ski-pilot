@@ -1,7 +1,8 @@
 # Replaces elevation tiles that are wrong in the AWS set with current USGS 1/3 arc-second data (public domain).
 # usage: mkdem.py <scratch> <repo>    Writes data/dem/*.webp and js/dem-fixes.js. Needs about 8 GB of scratch space.
 # A tile is wrong when it has clearly more ground of 50 degrees or steeper than USGS (all zooms are replaced), or a
-# straight step of 4 m or more where two old surveys were joined (zoom 13 only, to save space: slope angle
+# straight step of 4 m or more where two old surveys were joined, or patched holes (more than 1% of the tile jumps
+# 4 m against USGS on ground under 35 degrees: false cliffs at the edge, false smooth ground inside) (zoom 13 only, to save space: slope angle
 # and routing read zoom 13). To rebuild from nothing, delete data/dem and the .npy files.
 import io, math, os, sys, time, urllib.request
 import numpy as np, rasterio
@@ -12,7 +13,7 @@ from rasterio.warp import Resampling, reproject
 from area import X0 as CX0, X1 as CX1, Y0 as CY0, Y1 as CY1
 S, REPO = sys.argv[1:3]; OUT = f'{REPO}/data/dem'; O = 20037508.342789244; K = 256
 X0, Y0, NX, NY = CX0 * 8, CY0 * 8, (CX1 - CX0 + 1) * 8, (CY1 - CY0 + 1) * 8; SH = (NY * K, NX * K)
-SHEETS = [f'n{a}w{b}' for a in (61, 62, 63) for b in range(150, 145, -1)]
+SHEETS = [f'n{a}w{b}' for a in (61, 62, 63) for b in range(151, 145, -1)]
 res = lambda z: 2 * O / 2 ** z / 256
 colpx = lambda lon, z: (lon + 180) / 360 * 2 ** z * K
 rowpx = lambda lat, z: (0.5 - math.log((1 + math.sin(math.radians(lat))) / (1 - math.sin(math.radians(lat)))) / (4 * math.pi)) * 2 ** z * K
@@ -56,7 +57,11 @@ def usgs_block(b):
 def compare(r):
     a, b = max(0, r * K - 1), min(SH[0], r * K + K + 1); o = r * K - a
     f = lambda M: steep(np.asarray(M[a:b], 'f8'), ground(r))[o:o + K].reshape(K, NX, K).mean((0, 2))
-    return f(big('H')), f(big('U')), [step(r, c) for c in range(NX)]
+    return f(big('H')), f(big('U')), [step(r, c) for c in range(NX)], patch(r)
+def patch(r):
+    h, u = (np.asarray(big(n)[r * K:r * K + K], 'f8') for n in 'HU'); D = h - u; j = np.zeros(D.shape)
+    j[1:] = np.abs(np.diff(D, axis=0)); j[:, 1:] = np.maximum(j[:, 1:], np.abs(np.diff(D, axis=1)))
+    gy, gx = np.gradient(u, ground(r)); return ((j > 4) & (np.hypot(gx, gy) < math.tan(math.radians(35)))).reshape(K, NX, K).mean((0, 2))
 def step(r, c):
     s = np.s_[max(0, r * K - 1):r * K + K + 1, max(0, c * K - 1):c * K + K + 1]; D = big('H')[s].astype('f8') - big('U')[s]; most = 0
     for M in (D, D.T):                             # jump between neighbouring rows, as the median over 64-pixel runs
@@ -96,7 +101,7 @@ if __name__ == '__main__':
         print('AWS read', round(time.time() - t), 's', flush=True)
         if fresh: list(p.map(usgs_block, [(r, c) for r in range(0, NY, 8) for c in range(0, NX, 8)]))
         print('USGS read', round(time.time() - t), 's', flush=True)
-        old, new, jump = map(np.array, zip(*p.map(compare, range(NY)))); fine = old - new > .03; bad = fine | (jump > 4)
+        old, new, jump, hole = map(np.array, zip(*p.map(compare, range(NY)))); fine = old - new > .03; bad = fine | (jump > 4) | (hole > .01)
         done = list(p.map(fix, [(r, c, bad, fine[r, c]) for r, c in zip(*np.where(bad))]))
     print(len(done), f'({int(fine.sum())} at every zoom)', 'of', NX * NY, 'tiles replaced; >=50 deg in them %.1f%% -> %.1f%%' % tuple(100 * np.mean([d[i] for d in done]) for i in (2, 3)))
     keys = [f'13/{x}/{y}' for (x, y), *_ in done] + [f'14/{x*2+i}/{y*2+j}' for (x, y), *_, fine in done if fine for i in (0, 1) for j in (0, 1)]

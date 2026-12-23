@@ -61,14 +61,19 @@ test('newest published forecast for the right zone', () => {
   assert.equal(A.pickProduct(list, 5).id, 2);
   assert.equal(A.pickProduct(list, 9), undefined);
 });
-test('one area holds all three passes and the ground between them', () => {
+test('one area holds every place to ski and the ground between them', () => {
   for (const { bounds: [w, s, e, n] } of REGIONS) assert.ok(inArea(w, s) && inArea(e, n));
   assert.ok(inArea(-147.5, 61.3) && !inArea(-149.9, 61.2));
-  assert.deepEqual(cellsIn(AREA.map((v, i) => v + (i < 2 ? 1e-6 : -1e-6))).length, 117);
+  assert.deepEqual(cellsIn(AREA.map((v, i) => v + (i < 2 ? 1e-6 : -1e-6))).length, 143);
   assert.ok(cellsIn([-149.2, 60.78, -149.15, 60.8]).length <= 2);
 });
 test('areas: centers are inside, places in between are not', () => {
   assert.equal(regionAt(-149.31, 61.77).id, 'hatcher');
+  assert.equal(regionAt(-149.49, 60.65).id, 'summit');
+  assert.equal(regionAt(-149.38, 60.69).id, 'summit'); // Manitoba, in the overlap with Turnagain
+  assert.equal(regionAt(-149.19, 60.73).id, 'turnagain');
+  assert.equal(regionAt(-149.42, 60.2).id, 'seward');
+  assert.equal(regionAt(-149.67, 61.09).id, 'front');
   assert.equal(regionAt(-145.73, 61.13).id, 'thompson');
   assert.equal(regionAt(-147.5, 61.3), undefined);
 });
@@ -88,7 +93,7 @@ test('24 hour snow is the sum of the last 24 hours', () => {
 test('wind arrows thin out evenly', () => {
   const geo = Wx.areaGrid(AREA), row = geo.points.map(() => 10);
   const ranks = Wx.windArrows({ geo, v: { dir: [row], gust: [row] } }, 0).features.map((f) => f.properties.rank);
-  assert.deepEqual([0, 1, 2, 3].map((k) => ranks.filter((r) => r <= k).length), [3, 15, 63, 247]);
+  assert.deepEqual([0, 1, 2, 3].map((k) => ranks.filter((r) => r <= k).length), [9, 25, 81, 323]);
 });
 test('temperature falls with height; wind direction averages across north', () => {
   const j = Wx.sampleGrid(geo, now);
@@ -126,14 +131,35 @@ test('a model that stops early is left out of later days', () => {
   assert.deepEqual(d.map((x) => x.rows.length), [2, 1]);
   assert.equal(d[0].midSnow, 24);
 });
-test('regional sky: one request for the grid and the three areas, one clear-or-cloudy rule', () => {
+test('regional sky: one request for the grid and the six areas, one clear-or-cloudy rule', () => {
   const places = REGIONS.map(middle), geo = Wx.skyGrid(MAP_BOUNDS, places), q = new URL(Wx.gridUrl(geo)).searchParams;
-  assert.equal(q.get('latitude').split(',').length, 113);
+  assert.equal(q.get('latitude').split(',').length, 116);
   assert.equal(q.get('past_days'), '1');
   const j = Wx.sampleGrid(geo, now);
   const set = (i, cloud, rain) => { j[i].hourly.cloud_cover.fill(cloud); j[i].hourly.precipitation.fill(rain); };
   set(110, 95, 0.05); set(111, 95, 0); set(112, 5, 0);
   const g = Wx.parseGrid(j, geo);
-  assert.deepEqual(Wx.skyAt(g, 90), ['Stormy', 'Cloudy', 'Clear']);
+  assert.deepEqual(Wx.skyAt(g, 90).slice(0, 3), ['Stormy', 'Cloudy', 'Clear']);
+  assert.equal(Wx.skyAt(g, 90).length, 6);
   assert.deepEqual([49, 50].map(Wx.isClear), [true, false]);
+});
+
+test('a level is read from a summary only when the text states it', () => {
+  const L = A.levelInText;
+  assert.equal(L('The avalanche danger is MODERATE today.'), 2);
+  assert.equal(L('Danger is LOW below 1,000 ft. There is CONSIDERABLE avalanche danger above treeline.'), 3);
+  assert.equal(L('Avalanche danger: High.'), 4);
+  // wording taken from this season's real summaries, none of which states a level
+  for (const s of ['Wind slab avalanches up to 2’ deep will be easy to trigger on wind-loaded slopes in and above treeline.',
+    'Avalanche forecasts are published Friday through Sunday, or during periods of CONSIDERABLE or above Avalanche Hazard',
+    'Remember - low danger doesn’t mean no danger', 'Winds may increase on Saturday, and avalanche danger may rise.',
+    'Natural and human-triggered avalanches are likely, especially during this weather system.', 'Choose simple, low-angle terrain with no overhead hazard',
+    'be aware of a much higher degree of uncertainty', 'Yesterday the danger was HIGH.', 'The danger could be high.', 'The danger is not low.']) assert.equal(L(s), 0, s);
+});
+test('a level read from text is marked, and never replaces a rating or outlives the summary', () => {
+  const z = A.readZone(zone({ danger_level: -1 }), now), p = { type: 'summary', textLevel: 2, expires: new Date(now + 1e6) };
+  assert.deepEqual([A.withText(z, p, now).label, A.withText(z, p, now).fromText], ['Moderate', true]);
+  assert.equal(A.withText(z, p, now + 2e6).current, false);
+  assert.equal(A.withText(A.readZone(zone(), now), p, now).label, 'Considerable');
+  assert.equal(A.withText(z, { ...p, textLevel: 0 }, now), z);
 });

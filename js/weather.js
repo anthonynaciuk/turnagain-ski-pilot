@@ -15,7 +15,7 @@ export function gridFor([w, s, e, n], cols = 5, rows = 5) {
 }
 
 /** The test area, a point about every 9 miles. */
-export const areaGrid = (bounds) => gridFor(bounds, 19, 13);
+export const areaGrid = (bounds) => gridFor(bounds, 19, 17);
 /** One coarse grid for the whole map, plus an exact point at each pass, to compare them at a glance. */
 export function skyGrid([[w, s], [e, n]], places) {
   const geo = gridFor([w, s, e, n], 11, 10);
@@ -94,8 +94,8 @@ async function cached(key, url, parse) {
   return out;
 }
 
-export const loadGrid = (bounds) => load('wx3', areaGrid(bounds));
-export const loadSky = (bounds, places) => load('sky-v2', skyGrid(bounds, places));
+export const loadGrid = (bounds) => load('wx4', areaGrid(bounds));
+export const loadSky = (bounds, places) => load('sky-v3', skyGrid(bounds, places));
 async function load(key, geo) {
   try {
     return { ...(await cached(key, gridUrl(geo), (j) => parseGrid(j, geo))), sample: false };

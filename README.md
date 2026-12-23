@@ -16,10 +16,10 @@ A phone-first ski touring planner for one continuous piece of Southcentral Alask
 | Forest tint | Meta/WRI 1 m canopy height, reduced to the share of each 9 m cell under trees 3 m or taller |
 | Slope angle, 27° to 50°+ | Computed in the browser from AWS Terrain Tiles at about 9 m per pixel. Zoomed out, each pixel shows the steepest ground it covers |
 | First-use walkthrough | Twelve steps with a spotlight and arrow on the real app: check the sky, pick a pass, open the forecast, draw a line up Tincan, run the line check. Only the lit control works until it is tapped. Runs once; **How to use** plays it again |
-| One continuous area | Clouds, snow, wind, slope angle, routing and the avalanche feed work across the whole map, about 340 miles on a side. Full trails, creeks, names, trees and checked elevation cover the 150 by 105 miles around the three passes; further out there are only main roads, rivers, water and ice. Ground data loads in tiles as you move |
+| One continuous area | Clouds, snow, wind, slope angle, routing and the avalanche feed work across the whole map, about 340 miles on a side. Full trails, creeks, names, trees and checked elevation cover 150 by 130 miles, from Seward and the Chugach Front Range to Hatcher and Thompson Pass; further out there are only main roads, rivers, water and ice. Ground data loads in tiles as you move |
 | Avalanche forecast | A small danger rose on the map: ring color is the rating by elevation (center is highest), strong color marks the aspects where the forecast names a problem, faded is not safe. Tap it for the full forecast. avalanche.org feed for the zone under the map: danger by elevation, problems by aspect and elevation, bottom line, next-day outlook. Expired, undated or missing ratings are marked. Observations are a link to each center |
-| Where to ski: regional clouds, 6 days | Zoomed out, all three passes at once: dimmed ground is clear, bright white is cloud, blue is snow or rain, and each pass is tagged Clear, Cloudy or Stormy at the slider's hour. Points are about 9 miles apart in the test area and 35 around it. The fine cloud texture is drawn, not forecast. Not shown when zoomed in |
-| New snow and wind, 6 days | Open-Meteo, hourly, 247 points across the area, kept for one hour. Wind arrows thin out as you zoom out |
+| Where to ski: regional clouds, 6 days | Zoomed out, all six areas at once: dimmed ground is clear, bright white is cloud, blue is snow or rain, and each area is tagged Clear, Cloudy or Stormy at the slider's hour. Points are about 8 to 9 miles apart in the test area and 35 around it. The fine cloud texture is drawn, not forecast. Not shown when zoomed in |
+| New snow and wind, 6 days | Open-Meteo, hourly, 323 points across the area, kept for one hour. Wind arrows thin out as you zoom out |
 | Point forecast | ECMWF, GFS, ICON, GEM and RRFS side by side, with agree / mixed / split |
 | Line check | Clear sky yes or no, danger, forecast problems the line crosses, terrain flags and weather at the time on the slider |
 | Terrain flags | Avalanche slopes above, steep drop below, narrow ridge, glacier. From elevation and the map only |
@@ -46,8 +46,8 @@ Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where th
 ## Test status (23 December 2026 UTC)
 
 - 44 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
-- avalanche.org: **tested live** in the browser for all three areas.
-- Open-Meteo: the cloud, snow, wind and five-model requests, including the new 247-point one, are **untested live**. The shared address used for building was over the free daily limit, so they were tested with made-up answers in the documented format. If weather says SAMPLE on your phone, that fetch is failing.
+- avalanche.org: **tested live** in the browser for all six areas (Turnagain, Summit Lake, Seward, Chugach State Park, Hatcher, Thompson). Summit Lake, Seward and Chugach State Park get ratings by elevation on forecast days, less often than Turnagain. When a center publishes only a written summary, the app shows a level only if the text states one, marked "(from text)". On 23 December 2026, 1 of 54 Alaska summaries did, so most show "Summary, no rating". The elevation cutoffs for Seward and Chugach State Park are assumed to match Turnagain's.
+- Open-Meteo: the cloud, snow, wind and five-model requests, including the 323-point one, are **untested live**. The shared address used for building was over the free daily limit, so they were tested with made-up answers in the documented format. If weather says SAMPLE on your phone, that fetch is failing.
 - This version has only been checked in desktop Chromium emulating a phone.
 
 ## Known limits
@@ -56,7 +56,7 @@ Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where th
 - **Hatcher Pass** publishes a conditions summary with no danger rating, so the app shows "No danger rating". **Thompson Pass** uses the Valdez center's Intermountain zone, which is not forecast every day.
 - **Thompson Pass has only two named trails** in OpenStreetMap. Elsewhere the router finds its own way.
 - "Slopes above" is a screen: 30° to 60° ground facing the line, 20° or more up from it, within about a mile. It is not a runout model and can miss or over-call.
-- **Elevation fixes.** The AWS tiles have false cliffs, mostly north of Hatcher Pass. Every one of the 7,488 slope tiles in the test area was compared with USGS data and 1,353 were replaced (`tools/data/mkdem.py`). Smaller join lines, under about 13 ft, remain in places, and thin lines can still show in the gray relief. Further out nothing was checked.
+- **Elevation fixes.** The AWS tiles have false cliffs, join lines and patched holes, inside which real steep slopes look gentle. Every one of the 9,152 slope tiles in the test area was compared with USGS data and 3,311 were replaced (`tools/data/mkdem.py`). Smaller faults remain in places (join lines under about 13 ft, small patches), and thin lines can still show in the gray relief. Further out nothing was checked.
 - Clear means under 50% total cloud. Stormy means 0.02 in or more of water in the hour. Both cutoffs are first guesses.
 - Not built: saved lines, offline maps and go alerts. When alerts are built, `isClear` in `js/weather.js` is the clear-sky input.
 - **Trails are only as good as OpenStreetMap.** Mapped here: Tincan, Center Ridge, Blue Diamond, Johnson Pass and the Turnagain Pass Trail (which serves Eddie's). No ski trail is mapped up Sunburst, Magnum, Cornbiscuit, Pastoral or Seattle Ridge, so the router finds its own way there. Some creeks are drawn coarsely.

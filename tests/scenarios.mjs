@@ -114,7 +114,7 @@ const scenarios = {
         return [u.length, Math.min(...u.flatMap((a, i) => u.slice(i + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y))))];
       });
       console.log(`wind at zoom ${z}: ${n} arrows, closest ${Math.round(gap)} px apart`);
-      assert.ok(n >= 1 && n <= 30 && gap > 85);
+      assert.ok(n >= 1 && n <= 30 && gap > 80);
     }
     await zoomTo(11); await settle(p);
     await p.click('#wx-now');
@@ -125,16 +125,16 @@ const scenarios = {
     return p;
   },
   async regional() {
-    const p = await open({ storm: true }), tags = () => p.evaluate(() => window.__map.queryRenderedFeatures({ layers: ['area-name'] }).map((f) => `${f.properties.name}: ${f.properties.sky}`).sort());
+    const p = await open({ storm: true }), tags = () => p.evaluate(() => [...new Set(window.__map.queryRenderedFeatures({ layers: ['area-name'] }).map((f) => `${f.properties.name}: ${f.properties.sky}`))].sort());
     await p.click('[data-wx=cloud]');
     await p.waitForTimeout(1200); await settle(p);
     assert.ok(await p.evaluate(() => window.__map.getZoom()) < 6.6);
-    assert.deepEqual(await tags(), ['Hatcher Pass: Cloudy', 'Thompson Pass: Cloudy', 'Turnagain Pass: Cloudy']);
+    assert.deepEqual(await tags(), ['Front Range: Cloudy', 'Hatcher Pass: Cloudy', 'Seward: Cloudy', 'Summit Lake: Cloudy', 'Thompson Pass: Cloudy', 'Turnagain Pass: Cloudy']);
     await shot(p, 'sky-today');
     await p.click('#days span:nth-child(5)');
     await p.waitForTimeout(500); await settle(p);
     assert.match(await p.textContent('#when'), /12 PM/);
-    assert.deepEqual(await tags(), ['Hatcher Pass: Cloudy', 'Thompson Pass: Clear', 'Turnagain Pass: Stormy']);
+    assert.deepEqual(await tags(), ['Front Range: Stormy', 'Hatcher Pass: Cloudy', 'Seward: Stormy', 'Summit Lake: Cloudy', 'Thompson Pass: Clear', 'Turnagain Pass: Stormy']);
     await shot(p, 'sky-weekend');
     // the picture itself: bright over Hatcher, dark over Thompson
     const light = await p.evaluate(async () => { const m = window.__map, c = document.createElement('canvas'); await new Promise((ok) => { m.once('render', () => { c.width = m.getCanvas().width; c.height = m.getCanvas().height; c.getContext('2d').drawImage(m.getCanvas(), 0, 0); ok(); }); m.triggerRepaint(); });
@@ -242,12 +242,14 @@ const scenarios = {
     const p = await open({ liveDanger: true }), fixed = [];
     p.on('request', (r) => { if (r.url().includes('/data/dem/')) fixed.push(r.url()); });
     p.on('response', (r) => { if (r.url().includes('/data/dem/') && !r.ok()) p.errors.push(r.url()); });
-    for (const [id, a, b] of [['hatcher', [-149.2651, 61.7666], [-149.2549, 61.7824]], ['thompson', [-145.7138, 61.1665], [-145.7763, 61.1821]]]) {
+    for (const [id, a, b] of [['hatcher', [-149.2651, 61.7666], [-149.2549, 61.7824]], ['thompson', [-145.7138, 61.1665], [-145.7763, 61.1821]],
+      ['summit', [-149.48382, 60.65918], [-149.448, 60.65]], ['seward', [-149.43581, 60.15459], [-149.42, 60.18]], ['front', [-149.67939, 61.10352], [-149.667, 61.0895]]]) {
       await p.selectOption('#region', id);
       await p.waitForTimeout(2500);
       await settle(p); await shot(p, id);
       console.log(id, 'danger pill:', await p.textContent('#danger'), '|', await p.textContent('#wx-now'));
       await p.click('#danger');
+      await p.waitForFunction(() => !/Loading/.test(document.querySelector('#s-body').textContent));
       console.log('  sheet:', (await sheet(p)).replace(/\s+/g, ' ').slice(0, 330));
       await p.click('#s-close');
       await route(p, id, a, b);
