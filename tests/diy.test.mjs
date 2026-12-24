@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { estimate, levelFrom, replay, rise, solar, steady, HOUR } from '../js/diy-rules.js';
 import { DIY, build, diyAt, owners, turn } from '../js/diy.js';
+import { fromNws, fromUsgs } from '../js/diy-feeds.js';
 import { cellsIn, detailed } from '../js/regions.js';
 
 test('the owner’s table: wind by new snow', () => {
@@ -74,8 +75,33 @@ test('circles: only when switched on, nearest station wins, and every circle has
   }
   // the fill: every station has pixels, and an official zone laid over one takes them away
   const [x, y] = DIY[0].at, over = { geometry: { type: 'Polygon', coordinates: [[[x - 1, y - 0.4], [x + 1, y - 0.4], [x + 1, y + 0.4], [x - 1, y + 0.4], [x - 1, y - 0.4]]] } };
-  assert.equal(new Set(owners([], 120)).size, 7);
+  assert.equal(new Set(owners([], 320)).size, DIY.length + 1);
   assert.ok(!owners([over], 120).includes(1));
   turn(false);
   assert.equal(cellsIn([-152, 59, -144, 63]).length, 166);
+});
+const wx = (hhmm, o) => ({ properties: { timestamp: `2026-12-24T${hhmm}:00+00:00`, ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: v, qualityControl: 'V' }])) } });
+const list = (r, c) => Object.fromEntries(r.data.find((d) => d.stationElement.elementCode === c).values.map((v) => [v.date.slice(11), v.value]));
+test('weather service feed: hourly rain is the most reported in the hour, and units are converted', () => {
+  const r = fromNws('PATO', { features: [wx('17:11', { temperature: 0, windSpeed: 16.09344, windGust: null, precipitationLastHour: 1 }), wx('16:53', { temperature: 1, windGust: 48.28, precipitationLastHour: 2.54 }), wx('16:20', { precipitationLastHour: 1.27 }), wx('17:53', { precipitationLastHour: 5.08 }), wx('18:53', {})] }, true);
+  assert.deepEqual(list(r, 'PREC'), { '08:00': 0.1, '09:00': 0.3, '10:00': 0.3 });
+  assert.equal(list(r, 'TOBS')['09:00'], 32); assert.equal(list(r, 'WSPDX')['08:00'], 30); assert.equal(list(r, 'WSPDX')['09:00'], 10);
+});
+test('USGS feed: strongest gust of the hour; a wandering or emptied gauge adds nothing', () => {
+  const f = (time, parameter_code, value) => ({ properties: { time: `2026-12-24T${time}:00+00:00`, parameter_code, value } });
+  const r = fromUsgs('u', { features: [f('17:15', '61728', '30'), f('17:45', '61728', '22'), f('17:00', '72192', '50'), f('18:00', '72192', '49.95'), f('19:00', '72192', '50.1'), f('20:00', '72192', '3'), f('21:00', '72192', '3.2')] });
+  assert.equal(list(r, 'WSPDX')['09:00'], 30);
+  assert.deepEqual(list(r, 'PREC'), { '08:00': 0, '09:00': 0, '10:00': 0.1, '11:00': 0.1, '12:00': 0.3 });
+});
+const gauge = (area, tempF) => { const r = readings(now, (t) => Math.max(0, t - (now - 10 * HOUR)) / HOUR / 10); r[0].stationTriplet = area.station; const v = r[0].data[0]; v.stationElement.elementCode = 'PREC'; for (const [c, x] of [['TOBS', tempF], ['WSPDX', 28]]) r[0].data.push({ stationElement: { elementCode: c }, values: v.values.map((y) => ({ date: y.date, value: x })) }); return r; };
+test('gauge stations: water counts as snow only when it freezes at ridge height', () => {
+  const p = DIY.find((d) => d.id === 'diy-portage'), at = (t) => build(p, gauge(p, t), model(), now).at(now);
+  assert.ok(Math.abs(at(34).snow.station - 10) <= 1); assert.equal(at(34).level, 2); // 34 °F by the lake is 24 °F up high
+  assert.equal(at(50).snow.station, 0);
+});
+test('Whittier measures no snow: it says so, uses the model for snow and never rates alone', () => {
+  const w = DIY.find((d) => d.snow === 'none'), r = gauge(w, 30); r[0].data.shift();
+  const h = build(w, r, model(), now).at(now);
+  assert.equal(h.snow.station, null); assert.equal(h.wind.station, 28); assert.equal(h.level, 2);
+  assert.match(build(w, r, undefined, now).why, /does not measure snow/);
 });

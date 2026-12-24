@@ -250,7 +250,7 @@ $('wx-now').onclick = async () => {
 const pick = $('region');
 pick.append(el('option', { value: 'all' }, 'All areas'), ...REGIONS.map((r) => el('option', { value: r.id }, r.name)), ...PLACES.filter((r) => r.diy).map((r) => el('option', { value: r.id }, `DIY · ${r.name}`)), el('option', { value: '', disabled: true, hidden: true }, 'Go to area'));
 const goTo = (r) => map.fitBounds(r.view, { duration: 0 });
-pick.onchange = () => { const r = PLACES.find((x) => x.id === pick.value); if (r) goTo(r); else if (pick.value === 'all') { kind = 'cloud'; goRegional(); } };
+pick.onchange = () => { const r = PLACES.find((x) => x.id === pick.value); if (r) { goTo(r); if (r.official) showOwn(r); /* its own card, since the map shows the official danger there */ } else if (pick.value === 'all') { kind = 'cloud'; goRegional(); } };
 const sayRegional = () => say('Where to ski?', `${{ cloud: 'Dark is clear, white is cloud, blue is snow or rain.', snow: 'Blue to purple to pink is more snow. No color is none.', wind: 'Teal to purple is stronger gusts.' }[kind] ?? 'Outlines show avalanche danger.'} Tap the map to zoom in there.`);
 function arrive() {
   const far = regional(), at = center(), off = (q) => { const [x, y] = middle(q); return Math.hypot((x - at[0]) * 0.49, y - at[1]); };
@@ -297,18 +297,22 @@ let own = null, estimates = null, painted = '', again = 0;
 async function loadOwn() {
   const { fc, sample } = await Av.loadZones(), all = await Diy.loadDiy();
   await loaded;
+  if (!sample) markOfficial(fc);
   if (!sample) own ??= Diy.owners(fc.features.filter((f) => f.geometry));
   estimates = sample ? null : all; // without the real outlines there is no DIY rating anywhere
   paintOwn();
   clearTimeout(again);
   if (Diy.troubled() && Diy.troubled() < 4) again = setTimeout(() => loadOwn().then(() => { if (danger?.diy) { danger.est = estimates?.get(danger.diy.id); showDanger(); } }), 7e4); // the limit is per minute
 }
+/** Notes which stations stand inside an official zone, so that their cards can say so. */
+const markOfficial = (fc) => { for (const a of Diy.DIY) a.official = fc.features.find((f) => f.geometry && Av.contains(f.geometry, a.at))?.properties.name; };
 /** Opens a DIY area's card: at once, then again when its data is in. */
 async function showOwn(area, again = false) {
   const token = sheetFor = { diy: area }, show = (est) => { if (sheetFor === token) Sheets.diySheet({ diy: area, est, time: picked(), retry: () => showOwn(area, true) }); };
   Sheets.diySheet({ diy: area, est: null, time: picked() });
   try {
-    const { sample } = await Av.loadZones();
+    const { fc, sample } = await Av.loadZones();
+    if (!sample) markOfficial(fc);
     if (sample) return show({ area, why: 'The map of official forecast zones could not be read, so the app cannot tell whether an official forecast covers this ground.', at: () => null });
     const est = (await Diy.loadDiy(again)).get(area.id);
     show(est);

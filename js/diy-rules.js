@@ -49,6 +49,7 @@ export function solar(time, dayHighF) {
 
 /**
  * times: hourly ms. station: {depth, water:[lists], wind, temp} and model: {snow, wind, temp} on those hours, null where missing.
+ * `gauge`: a station without a depth sensor, whose water readings count alone.
  * Station snow is the larger of the rise in depth and ten times the rise in water (snow pillow or gauge), because new
  * snow settles. Station wind should be gusts: sheltered sensors read far below the ridge (see tools/diy-check.mjs). Temperatures
  * are already moved to ridge height. `seen` is the index of the last hour the station could have reported.
@@ -57,7 +58,7 @@ export function solar(time, dayHighF) {
 export function estimate({ times, station, model, seen }) {
   const depth = steady(station.depth), water = (station.water ?? []).map(steady), hours = times.map((t, h) => {
     const a = Math.max(0, h - 23), past = Math.min(h, seen), sum = (from, to) => { let s = 0; for (let i = from; i <= to; i++) s += model.snow[i] ?? 0; return s; };
-    const fell = past > a ? depth.slice(Math.max(0, a - 1), past + 1) : [], has = fell.some((d) => d !== null);
+    const fell = past > a ? depth.slice(Math.max(0, a - 1), past + 1) : [], has = fell.some((d) => d !== null) || (!!station.gauge && past > a && water.some((w) => w.slice(a, past + 1).some((d) => d !== null)));
     const wet = has ? Math.max(0, ...water.map((w) => rise(w.slice(Math.max(0, a - 1), past + 1)))) * 10 : 0;
     const snow = { station: has ? Math.max(rise(fell), wet) : null, model: sum(a, h) };
     snow.used = Math.max(snow.station ?? 0, sum(a, past)) + sum(Math.max(a, past + 1), h);

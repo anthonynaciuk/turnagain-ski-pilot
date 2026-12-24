@@ -22,7 +22,7 @@ A phone-first ski touring planner for one continuous piece of Southcentral Alask
 | Where to ski: regional clouds, 6 days | Zoomed out, all six areas at once: dimmed ground is clear, bright white is cloud, blue is snow or rain, and each area is tagged Clear (under 30% cloud), Sun/Cloud (30 to 70%), Cloudy or Stormy at the slider's hour. Points are about 8 to 9 miles apart in the test area and 35 around it. The fine cloud texture is drawn, not forecast. Not shown when zoomed in |
 | Snow in the next 24 hours, and wind | Open-Meteo, hourly, 323 points across the area, kept for one hour. A blue bar on the slider shows the hours being added up; it shortens where the forecast ends. The legend marks 1, 3, 6, 10, 16 and 24 in. Colors are strong when zoomed out and lighter up close, so slope angle stays readable. The line check's snow column looks **back** 24 hours from when you pass. Wind arrows thin out as you zoom out |
 | Point forecast | ECMWF, GFS, ICON, GEM and RRFS side by side, with agree / mixed / split |
-| DIY areas (off until you turn them on) | A personal danger estimate within 4 miles of six weather stations that sit outside every avalanche zone. See below |
+| DIY areas (off until you turn them on) | A personal danger estimate within 4 miles of ten weather stations, on ground no avalanche center covers. See below |
 | Line check | Clear sky yes or no, danger, forecast problems the line crosses, terrain flags and weather at the time on the slider |
 | Terrain flags | Avalanche slopes above, steep drop below, narrow ridge, glacier. From elevation and the map only |
 | Trip timeline | Counts back from dark: leave home, start, turn around, back at the car |
@@ -57,6 +57,12 @@ Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where th
 | Cooper Lake | 1,150 ft | no | 0.8 mi |
 | Exit Glacier | 360 ft | yes | 1.1 mi |
 | Nuka Glacier | 1,230 ft | yes | 50 mi |
+| Wolverine Glacier (USGS 15236895) | 3,247 ft | yes | whole circle is outside |
+| Grandview (NRCS 956) | 1,070 ft | no | **inside** Turnagain; 60% of the circle is official |
+| Portage Lake (NWS PATO) | 95 ft | yes | **inside** Turnagain; 56% of the circle is official |
+| Whittier (NWS WHLA2) | 56 ft | yes | outside; 7% of the circle is official |
+
+The last four were added on 24 December 2026. Wolverine and Portage have no snow-depth sensor: their gauges weigh rain and snow, and ten times the water counts as snow only in hours that are freezing at ridge height. Grandview's gauges follow the same freezing rule. Whittier is a road station at the tunnel that measures no snow at all, so its snow comes from the model. The airport station there (PAWR) sends nothing. Esther Island and the other first six still count all water, rain included.
 
 Rating from the last 24 hours (`js/diy-rules.js`):
 
@@ -72,8 +78,8 @@ Rating from the last 24 hours (`js/diy-rules.js`):
 - Inputs are the higher of the station and the weather model. Station wind is the **gust**: sheltered sensors read far below the ridge. Station snow is the larger of the rise in depth and ten times the rise in water. Model wind is at about 4,800 ft. Temperatures are moved to ridge height.
 - Tap a station's dot, ring or name to open its card.
 - An official zone always wins inside a circle.
-- If the station is over 6 hours stale, has gaps or cannot be read, the rating comes from the model alone and says so. If the model cannot be read, it comes from the station alone, for the current time only; a station alone never gives Low, and Cooper Lake has no wind sensor, so it gives nothing. With neither source, or without the official zone map, there is **no rating**, with the reason and a Try again button.
-- The six small circles are 4 miles in radius. Full ground data still reaches 15 miles around each station.
+- If the station is over 6 hours stale, has gaps or cannot be read, the rating comes from the model alone and says so. If the model cannot be read, it comes from the station alone, for the current time only; a station alone never gives Low, and Cooper Lake, Grandview (no wind sensor) and Whittier (no snow) give nothing. With neither source, or without the official zone map, there is **no rating**, with the reason and a Try again button.
+- The circles are 4 miles in radius. Full ground data still reaches 15 miles around the first six stations, and covers the other four circles.
 
 **Checked against real ratings** (`tools/diy-check.mjs`, stations only, no model, Tincan and Independence Mine against 256 rated days since November 2025):
 
@@ -86,7 +92,7 @@ Rating from the last 24 hours (`js/diy-rules.js`):
 
 ## Test status (24 December 2026 UTC)
 
-- 58 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
+- 63 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
 - avalanche.org: **tested live** in the browser for all six areas (Turnagain, Summit Lake, Seward, Chugach State Park, Hatcher, Thompson). Summit Lake, Seward and Chugach State Park get ratings by elevation on forecast days, less often than Turnagain. When a center publishes only a written summary, the app shows a level only if the text states one, marked "(from text)". On 23 December 2026, 1 of 54 Alaska summaries did, so most show "Summary, no rating". The elevation cutoffs for Seward and Chugach State Park are assumed to match Turnagain's.
 - Open-Meteo: the cloud, snow, wind and five-model requests, including the 323-point one, are **untested live**. The shared address used for building was over the free daily limit, so they were tested with made-up answers in the documented format. If weather says SAMPLE on your phone, that fetch is failing.
 - DIY areas: station readings and official zone outlines **tested live** in the browser; the model half is untested live, like all Open-Meteo data here. Needs `NODE_USE_ENV_PROXY=1` for `tools/diy-check.mjs` behind a proxy.
@@ -94,6 +100,7 @@ Rating from the last 24 hours (`js/diy-rules.js`):
 
 ## Known limits
 
+- **Portage** history reaches back about four days and **Whittier** less, not eight: the weather service sends at most 500 readings a call. Older hours use the model alone.
 - **Exit Glacier's** snow sensor misses about one hour in six, so that area will sometimes have no rating.
 - **Nuka Glacier** lies outside the fine weather grid: snow, wind and cloud layers there come from points about 35 miles apart. Its DIY estimate uses its own point.
 - A straight dark line on the Harding Icefield near Exit Glacier is a survey join in the USGS data itself.

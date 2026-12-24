@@ -110,7 +110,11 @@ About 9,000 output tokens, $0.60 and 8 minutes, including docs and push (last mi
 
 About 21,000 output tokens, $1.10 and 11 minutes, including docs and push (last minute estimated). Map data: no change. Outside services: $0.
 
-**All fifteen rounds: about 519,000 output tokens, 4 hours 46 minutes, $40.00.**
+## Round 16: four more DIY stations (24 December 2026 UTC)
+
+About 29,000 output tokens, $2.40 and 13 minutes, including docs and push (last minute estimated). Two new free feeds, USGS and the National Weather Service, no keys. Map data: no change. Outside services: $0.
+
+**All sixteen rounds: about 548,000 output tokens, 4 hours 59 minutes, $42.40.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

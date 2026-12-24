@@ -344,6 +344,32 @@ const scenarios = {
     assert.match(await p.textContent('#danger'), /DIY: Moderate/);
     return p;
   },
+  async stations() { // the four added stations, on their live feeds: cards, overlap with official zones, one feed failing
+    const p = await open({ liveDanger: true, diy: true }), card = () => p.waitForFunction(() => document.querySelector('#sheet').open && !/Loading the station/.test(document.querySelector('#s-body').textContent), null, { timeout: 20000 }).then(() => p.textContent('#s-title')), feeds = [];
+    p.on('request', (r) => { if (/api\.weather\.gov|waterdata/.test(r.url())) feeds.push(r.url()); });
+    await p.waitForFunction(() => window.__map.querySourceFeatures('diy').filter((f) => f.properties.level > 0).length > 5, null, { timeout: 30000 });
+    for (const [id, name, inside, at, a, b] of [['wolverine', 'Wolverine Glacier', 0, [-148.9371, 60.38691], [-148.96, 60.40], [-148.935, 60.41]], ['grandview', 'Grandview', 1, [-149.06313, 60.60832]], ['portage', 'Portage Lake', 1, [-148.8333, 60.7833]], ['whittier', 'Whittier', 0, [-148.7261, 60.7761], [-148.70, 60.765], [-148.69, 60.755]]]) {
+      await p.selectOption('#region', `diy-${id}`); await p.waitForTimeout(1500); await settle(p);
+      if (inside) { assert.equal(await card(), `DIY · ${name}`); await p.click('#s-close'); assert.doesNotMatch(await p.textContent('#danger'), /DIY/); } else { await p.waitForFunction(() => /^DIY: (Low|Mod|Con|High|Ext)/.test(document.querySelector('#danger').textContent), null, { timeout: 20000 }); }
+      await shot(p, `st-${id}`);
+      const q = await p.evaluate((x) => window.__map.project(x), at); await p.touchscreen.tap(q.x, q.y);
+      assert.equal(await card(), `DIY · ${name}`);
+      const s = (await sheet(p)).replace(/\s+/g, ' '); console.log(`${id}:`, s.slice(0, 1100)); await shot(p, `st-${id}-sheet`);
+      assert.match(s, inside ? /inside the official .* use the official forecast there/ : /No avalanche center covers this ground/); assert.doesNotMatch(s, /could not be read|too old/);
+      if (id === 'whittier') assert.match(s, /does not measure snow/);
+      assert.equal(await p.$$eval('.pin', (e) => e.length), 0); await p.click('#s-close');
+      if (a) { await route(p, id, a, b); await p.click('#b-check'); assert.match(await sheet(p), new RegExp(`DIY · ${name}`)); await p.click('#s-close'); await p.click('#clear'); }
+    }
+    await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await p.waitForTimeout(3000);
+    assert.equal(feeds.length, 0, 'saved station answers are reused'); // the first load came before the listener
+    await p.route('https://api.weather.gov/**', (r) => r.fulfill({ status: 500, headers: cors, body: '' })); await p.route('https://api.waterdata.usgs.gov/**', (r) => r.abort());
+    await p.evaluate(() => caches.delete('feeds-v1')); await p.reload(); await p.waitForSelector('#hour:not([disabled])');
+    for (const [id, why] of [['whittier', /could not be read \(it answered 500\).*weather model alone/], ['wolverine', /could not be read \(no connection\).*weather model alone/], ['cooper', /DIY/]]) {
+      await p.selectOption('#region', `diy-${id}`); await p.waitForFunction(() => /^DIY: (?!load)/.test(document.querySelector('#danger').textContent), null, { timeout: 20000 });
+      await p.click('#danger'); await card(); assert.match((await sheet(p)).replace(/\s+/g, ' '), why); if (id === 'cooper') assert.doesNotMatch(await sheet(p), /could not be read/); await p.click('#s-close');
+    }
+    return p;
+  },
   async diy() { // real station readings and real zone outlines; the weather model is made up
     const p = await open({ liveDanger: true, diy: true });
     await p.click('[data-wx=cloud]');
@@ -351,7 +377,7 @@ const scenarios = {
     await p.waitForFunction(() => window.__map.querySourceFeatures('diy').some((f) => f.properties.level > 0), null, { timeout: 30000 });
     await settle(p); await p.waitForTimeout(1500); await shot(p, 'diy-all');
     console.log('DIY levels now', JSON.stringify(await colors()));
-    assert.equal(await p.evaluate(() => new Set(window.__map.queryRenderedFeatures({ layers: ['diy-dot'] }).map((f) => f.properties.id)).size), 6, 'six station dots, zoomed out');
+    assert.equal(await p.evaluate(() => new Set(window.__map.queryRenderedFeatures({ layers: ['diy-dot'] }).map((f) => f.properties.id)).size), 10, 'ten station dots, zoomed out');
     await p.click('[data-wx=snow]'); await settle(p); await shot(p, 'diy-snow');
     const spot = (at) => p.evaluate((x) => window.__map.project(x), at), card = () => p.waitForFunction(() => document.querySelector('#sheet').open && !/Loading the station/.test(document.querySelector('#s-body').textContent), null, { timeout: 15000 }).then(() => p.textContent('#s-title'));
     for (const [name, at] of [['Moraine', [-148.99917, 61.37727]], ['Snowbird Glacier', [-149.21818, 61.8531]], ['Esther Island', [-148.0857, 60.798]], ['Cooper Lake', [-149.6936, 60.39027]], ['Exit Glacier', [-149.6228, 60.18957]], ['Nuka Glacier', [-150.71163, 59.69804]]]) {
