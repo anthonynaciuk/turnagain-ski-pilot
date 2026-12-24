@@ -106,7 +106,7 @@ async function loadDanger() {
     showDanger();
     showFlags();
     const est = (await Diy.loadDiy()).get(own.id);
-    if (job === zoneJob) { danger.est = est; showDanger(); if ($('sheet').open && sheetFor === danger) Sheets.diySheet({ ...danger, time: picked() }); }
+    if (job === zoneJob) { danger.est = est; showDanger(); if ($('sheet').open && sheetFor === danger) Sheets.diySheet({ ...danger, time: picked(), retry: () => showOwn(own, true) }); }
     return;
   }
   danger = f ? { zone: Av.readZone(f), sample, region: REGIONS.find((r) => r.center === f.properties.center_id) } : { zone: null };
@@ -144,7 +144,7 @@ function showDanger() {
   pill.disabled = !z && !danger.diy;
   pill.hidden = regional(); // zoomed out there is no one zone to rate
 }
-$('danger').onclick = () => { if (danger?.diy) { sheetFor = danger; Sheets.diySheet({ ...danger, time: picked() }); } else if (danger?.zone) { sheetFor = danger; Sheets.dangerSheet(danger); } };
+$('danger').onclick = () => { if (danger?.diy) showOwn(danger.diy); else if (danger?.zone) { sheetFor = danger; Sheets.dangerSheet(danger); } };
 
 // ---- weather layers and the time slider ----
 /** Hours of snow the layer adds up from the slider's time: 24, or fewer where the forecast ends. */
@@ -201,7 +201,8 @@ function showSky() {
   const src = map.getSource('sky');
   src.play(); src.pause();
 }
-const wideWeather = Wx.loadSky(MAP_BOUNDS, PLACES.map(middle));
+if (Diy.isOn()) Diy.loadDiy(); // first in line: it is small, and the big grids can use up the free limit
+const wideWeather = Wx.loadSky(MAP_BOUNDS, [...REGIONS, ...Diy.DIY].map(middle)) /* always all of them, so that the DIY switch costs no new weather */;
 wideWeather.then(async (s) => { await loaded; sky = s; showWeather(); });
 const goRegional = () => map.fitBounds(Diy.isOn() ? [[-151.0, 59.6], ALL_VIEW[1]] : ALL_VIEW, { duration: 0, padding: { top: 100, bottom: 40, left: 58, right: Diy.isOn() ? 98 : 58 } });
 const weather = Wx.loadGrid(AREA);
@@ -292,13 +293,34 @@ async function loadOutlines() {
   paintZones();
 }
 // The DIY areas in the same colors: the highest level on any aspect at the slider's time, gray without a rating.
-let own = null, estimates = null, painted = '';
+let own = null, estimates = null, painted = '', again = 0;
 async function loadOwn() {
   const { fc, sample } = await Av.loadZones(), all = await Diy.loadDiy();
   await loaded;
   if (!sample) own ??= Diy.owners(fc.features.filter((f) => f.geometry));
   estimates = sample ? null : all; // without the real outlines there is no DIY rating anywhere
   paintOwn();
+  clearTimeout(again);
+  if (Diy.troubled() && Diy.troubled() < 4) again = setTimeout(() => loadOwn().then(() => { if (danger?.diy) { danger.est = estimates?.get(danger.diy.id); showDanger(); } }), 7e4); // the limit is per minute
+}
+/** Opens a DIY area's card: at once, then again when its data is in. */
+async function showOwn(area, again = false) {
+  const token = sheetFor = { diy: area }, show = (est) => { if (sheetFor === token) Sheets.diySheet({ diy: area, est, time: picked(), retry: () => showOwn(area, true) }); };
+  Sheets.diySheet({ diy: area, est: null, time: picked() });
+  try {
+    const { sample } = await Av.loadZones();
+    if (sample) return show({ area, why: 'The map of official forecast zones could not be read, so the app cannot tell whether an official forecast covers this ground.', at: () => null });
+    const est = (await Diy.loadDiy(again)).get(area.id);
+    show(est);
+    if (danger?.diy === area) { danger.est = est; showDanger(); }
+    loadOwn();
+  } catch (e) { console.warn('DIY areas:', e); show({ area, why: 'Something went wrong while loading.', at: () => null }); }
+}
+/** The station a tap is on or right beside, if any. */
+function stationAt(point, reach) {
+  if (!Diy.isOn()) return undefined;
+  const far = (a) => { const p = map.project(a.at); return Math.hypot(p.x - point.x, p.y - point.y); };
+  return Diy.DIY.filter((a) => far(a) <= reach).sort((a, b) => far(a) - far(b))[0];
 }
 function paintOwn() {
   if (!Diy.isOn() || !own) return;
@@ -434,12 +456,18 @@ loaded.then(() => {
   map.on('click', (e) => {
     const ending = pins.length === 1 && map.getZoom() >= 8.5; // a long line's end may need a wider view
     if (regional() && !ending) { // too far out to plan: go to the area instead
+      const dot = stationAt(e.point, 13);
+      if (dot) { goTo(dot); return showOwn(dot); }
       const [name] = map.queryRenderedFeatures(e.point, { layers: ['area-name', 'diy-name'] }), named = name && PLACES.find((q) => q.id === name.properties.id);
-      if (named) return goTo(named);
+      if (named) { goTo(named); return named.diy && showOwn(named); }
+      const zone = outlines?.some((o) => Av.contains(o.f.geometry, [e.lngLat.lng, e.lngLat.lat])), near = !zone && (Diy.diyAt(e.lngLat.lng, e.lngLat.lat) ?? stationAt(e.point, 24));
+      if (near) { goTo(near); return showOwn(near); }
       const far = (q) => { const p = map.project(middle(q)); return Math.hypot(p.x - e.point.x, p.y - e.point.y); };
       const [r] = PLACES.filter((q) => { const a = map.project([q.bounds[0], q.bounds[3]]), b = map.project([q.bounds[2], q.bounds[1]]); return e.point.x > a.x - 12 && e.point.x < b.x + 12 && e.point.y > a.y - 12 && e.point.y < b.y + 12; }).sort((a, b) => far(a) - far(b));
       return r ? goTo(r) : map.jumpTo({ center: e.lngLat, zoom: 11 });
     }
+    const dot = !ending && stationAt(e.point, 18);
+    if (dot) return showOwn(dot);
     if (pins.length === 2) return;
     const pin = new maplibregl.Marker({ element: el(pins.length ? 'div.pin.end' : 'div.pin'), draggable: true }).setLngLat(e.lngLat).addTo(map);
     pin.on('dragend', () => { if (pins.length === 2) computeRoute(); });

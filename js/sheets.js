@@ -95,14 +95,17 @@ const diyRows = (h, area) => {
     row('New snow', h.snow, inches), row('Wind', h.wind, mph, area.wind ? 'station gust, model ridge wind' : 'station has no wind sensor'), row('Warmest', h.temp, deg, `moved to ${area.ridge.toLocaleString()} ft`)));
 };
 const sunNote = (h) => h.sunny > h.level && el('p', el('strong', `South and southwest: ${diyWord(h.sunny)}. `), 'Up one level for sun on a day forecast above freezing.');
-const missing = (est) => el('div.box.warn', el('strong', 'No DIY rating'), `${est?.why ?? 'Nothing covers this time.'} That does not mean low danger.`);
+const missing = (est) => el('div.box.warn', el('strong', 'No DIY rating'), `${est?.why ?? (est?.partial ? `${est.partial} Nothing covers this time.` : 'Nothing covers this time.')} That does not mean low danger.`);
 
-export function diySheet({ diy: area, est, time }) {
+export function diySheet({ diy: area, est, time, retry }) {
   const h = est?.at(time), body = [notForecast()];
   if (!est) body.push(el('p.mute', 'Loading the station…'));
   else if (!h) body.push(missing(est));
+  else if (est.partial) body.push(el('div.box.warn', el('strong', 'Only half the data'), est.partial));
+  if (est && (!h || est.partial) && retry) body.push(el('button.main.wide', { type: 'button', id: 'diy-again', onclick: retry }, 'Try again'));
+  if (!est || !h) { /* nothing to rate */ }
   else {
-    body.push(el('p.mute', `For ${dayTime(time)}. ${time > est.read + HOUR ? 'After the last station reading, so partly or fully weather forecast. ' : ''}Move the slider to change it.`),
+    body.push(el('p.mute', `For ${dayTime(time)}. ${est.read && time > est.read + HOUR ? 'After the last station reading, so partly or fully weather forecast. ' : ''}Move the slider to change it.`),
       el('div.prob', diyRose(h, 92, true), el('div.bands', el('div', el('span', 'Estimate'), diyChip(h.level)))), sunNote(h),
       h.level > h.raw && el('p.mute', `The last 24 hours alone would give ${Av.LEVELS[h.raw]}. The level drops one step per quiet day.`),
       diyRows(h, area));
@@ -110,7 +113,7 @@ export function diySheet({ diy: area, est, time }) {
     if (g !== null) body.push(el('p.mute', `Model gusts reach ${Math.round(g)} mph.`));
     body.push(el('h3', 'At noon each day'), el('div.bands', days.map(([t, d]) => el('div', el('span', at(t, { weekday: 'short', month: 'short', day: 'numeric' })), diyChip(d.level)))));
   }
-  if (est?.now) body.push(el('p.mute', `Station at ${area.feet.toLocaleString()} ft, read ${dayTime(est.read)}: ${[est.now.depth !== null && `${Math.round(est.now.depth)} in snow depth`, est.now.temp !== null && `${Math.round(est.now.temp)}°F`, area.wind && est.now.wind !== null && `wind ${Math.round(est.now.wind)}, gust ${Math.round(est.now.gust ?? est.now.wind)} mph`].filter(Boolean).join(', ')}.`));
+  if (est?.now && est.read) body.push(el('p.mute', `Station at ${area.feet.toLocaleString()} ft, read ${dayTime(est.read)}: ${[est.now.depth !== null && `${Math.round(est.now.depth)} in snow depth`, est.now.temp !== null && `${Math.round(est.now.temp)}°F`, area.wind && est.now.wind !== null && `wind ${Math.round(est.now.wind)}, gust ${Math.round(est.now.gust ?? est.now.wind)} mph`].filter(Boolean).join(', ')}.`));
   body.push(el('p.mute', CHECKED), el('p', link(area.link, 'Station page (NRCS)')));
   openSheet(`DIY · ${area.name}`, body);
 }
@@ -123,7 +126,7 @@ export function diyAbout() {
 }
 function diyDanger({ area, est }, k, { samples, spacing }, time, pass) {
   const on = (s) => s.diy === k, enter = time + pass[samples.findIndex(on)], h = est?.at(enter), head = el('p.zone', el('strong', `DIY · ${area.name}`), el('span.mute', ` · ${mi(Plan.lengthWhere(samples, spacing, on))}, from ${clock(enter)}`));
-  return h ? [head, el('div.box.diy', el('strong', `${diyWord(h.level)} · personal estimate, not a forecast`), LAYERS_NOTE), sunNote(h), diyRows(h, area)] : [head, missing(est)];
+  return h ? [head, el('div.box.diy', el('strong', `${diyWord(h.level)} · personal estimate, not a forecast`), LAYERS_NOTE), est.partial && el('div.box.warn', est.partial), sunNote(h), diyRows(h, area)] : [head, missing(est)];
 }
 
 function profile(route, marks) {

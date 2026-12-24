@@ -16,13 +16,13 @@ A phone-first ski touring planner for one continuous piece of Southcentral Alask
 | Forest tint | Meta/WRI 1 m canopy height, reduced to the share of each 9 m cell under trees 3 m or taller |
 | Slope angle, 27° to 50°+ | Computed in the browser from AWS Terrain Tiles at about 9 m per pixel. Zoomed out, each pixel shows the steepest ground it covers |
 | First-use walkthrough | Twelve steps with a spotlight and arrow on the real app: check the sky, pick a pass, open the forecast, draw a line up Tincan, run the line check. Only the lit control works until it is tapped. Runs once; **How to use** plays it again |
-| One continuous area | Clouds, snow, wind, slope angle, routing and the avalanche feed work across the whole map, about 340 miles on a side. Full trails, creeks, names, trees and checked elevation cover 150 by 130 miles, from Seward and the Chugach Front Range to Hatcher and Thompson Pass, plus 15 miles around each DIY station; further out there are only main roads, rivers, water and ice. Ground data loads in tiles as you move |
+| One continuous area | Clouds, snow, wind, slope angle, routing and the avalanche feed work across the whole map, about 340 miles on a side. Full trails, creeks, names, trees and checked elevation cover 150 by 130 miles, from Seward and the Chugach Front Range to Hatcher and Thompson Pass, plus 15 miles of ground data around each DIY station; further out there are only main roads, rivers, water and ice. Ground data loads in tiles as you move |
 | Avalanche forecast | A small danger rose on the map: ring color is the rating by elevation (center is highest), strong color marks the aspects where the forecast names a problem, faded is not safe. Tap it for the full forecast. avalanche.org feed for the zone under the map: danger by elevation, problems by aspect and elevation, bottom line, next-day outlook. Expired, undated or missing ratings are marked. Observations are a link to each center |
 | Forecast zones, zoomed out | Every zone of the Chugach, Hatcher and Valdez centers has a thin outline and light fill in the standard danger color: the highest elevation band for the day on the slider, including the center's next-day outlook. Gray means no current rating, not low danger. Fades out as you zoom in |
 | Where to ski: regional clouds, 6 days | Zoomed out, all six areas at once: dimmed ground is clear, bright white is cloud, blue is snow or rain, and each area is tagged Clear (under 30% cloud), Sun/Cloud (30 to 70%), Cloudy or Stormy at the slider's hour. Points are about 8 to 9 miles apart in the test area and 35 around it. The fine cloud texture is drawn, not forecast. Not shown when zoomed in |
 | Snow in the next 24 hours, and wind | Open-Meteo, hourly, 323 points across the area, kept for one hour. A blue bar on the slider shows the hours being added up; it shortens where the forecast ends. The legend marks 1, 3, 6, 10, 16 and 24 in. Colors are strong when zoomed out and lighter up close, so slope angle stays readable. The line check's snow column looks **back** 24 hours from when you pass. Wind arrows thin out as you zoom out |
 | Point forecast | ECMWF, GFS, ICON, GEM and RRFS side by side, with agree / mixed / split |
-| DIY areas (off until you turn them on) | A personal danger estimate within 15 miles of six weather stations that sit outside every avalanche zone. See below |
+| DIY areas (off until you turn them on) | A personal danger estimate within 4 miles of six weather stations that sit outside every avalanche zone. See below |
 | Line check | Clear sky yes or no, danger, forecast problems the line crosses, terrain flags and weather at the time on the slider |
 | Terrain flags | Avalanche slopes above, steep drop below, narrow ridge, glacier. From elevation and the map only |
 | Trip timeline | Counts back from dark: leave home, start, turn around, back at the car |
@@ -70,7 +70,10 @@ Rating from the last 24 hours (`js/diy-rules.js`):
 - Up one level at 3 °C or warmer, or at 0 °C or warmer with wind of 35 mph and 6 in of new snow together. From March 1 to October 1, south and southwest go up one more on days forecast to reach freezing.
 - Each quiet 24 hours drops it one level. The last eight days are replayed to get there.
 - Inputs are the higher of the station and the weather model. Station wind is the **gust**: sheltered sensors read far below the ridge. Station snow is the larger of the rise in depth and ten times the rise in water. Model wind is at about 4,800 ft. Temperatures are moved to ridge height.
-- An official zone always wins inside a circle. If a station is over 6 hours stale or has gaps, or the model or the official zone map cannot be read, there is **no rating**.
+- Tap a station's dot, ring or name to open its card.
+- An official zone always wins inside a circle.
+- If the station is over 6 hours stale, has gaps or cannot be read, the rating comes from the model alone and says so. If the model cannot be read, it comes from the station alone, for the current time only; a station alone never gives Low, and Cooper Lake has no wind sensor, so it gives nothing. With neither source, or without the official zone map, there is **no rating**, with the reason and a Try again button.
+- The six small circles are 4 miles in radius. Full ground data still reaches 15 miles around each station.
 
 **Checked against real ratings** (`tools/diy-check.mjs`, stations only, no model, Tincan and Independence Mine against 256 rated days since November 2025):
 

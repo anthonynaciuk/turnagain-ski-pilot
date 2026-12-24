@@ -1,6 +1,7 @@
 // Weather from Open-Meteo: an hourly grid over the test area for the map layers and the line check, a coarse
 // cloud grid for everything around it, and a several-model forecast for one point.
 import { latToY, yToLat } from './terrain.js';
+import { cached } from './store.js';
 
 export const TZ = 'America/Anchorage';
 const API = 'https://api.open-meteo.com/v1/forecast', PAST = 24, LAPSE = 0.0117; // °F per metre
@@ -84,24 +85,14 @@ export function sampleGrid(geo, now = Date.now()) {
   });
 }
 
-/** Each point counts as a call against the free limit, so an answer is reused for an hour. */
-async function cached(key, url, parse) {
-  try {
-    const c = JSON.parse(localStorage.getItem(key));
-    if (Date.now() - c.at < 36e5) return parse(c.json);
-  } catch { /* nothing usable saved */ }
-  const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
-  if (!res.ok) throw new Error(`Open-Meteo answered ${res.status}`);
-  const json = await res.json(), out = parse(json);
-  try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), json })); } catch { /* storage off or full */ }
-  return out;
-}
+/** Each point counts as a call against the free limit, so an answer is reused for an hour, or three if the feed fails. */
+const saved = async (key, url, parse) => parse(await cached(key, url, 60, 180));
 
 export const loadGrid = (bounds) => load('wx5', areaGrid(bounds));
 export const loadSky = (bounds, places) => load(`sky-v4-${places.length}`, skyGrid(bounds, places));
 async function load(key, geo) {
   try {
-    return { ...(await cached(key, gridUrl(geo), (j) => parseGrid(j, geo))), sample: false };
+    return { ...(await saved(key, gridUrl(geo), (j) => parseGrid(j, geo))), sample: false };
   } catch (e) {
     console.warn('Weather: using sample data.', e);
     return { ...parseGrid(sampleGrid(geo), geo), sample: true };
@@ -256,10 +247,10 @@ export function agreement(rows) {
 }
 export async function loadPoint(lon, lat, metres) {
   const key = `pt-${lon.toFixed(2)}-${lat.toFixed(2)}`, all = Object.keys(MODELS);
-  try { return await cached(key, pointUrl(lon, lat, metres), (j) => parsePoint(j)); }
+  try { return await saved(key, pointUrl(lon, lat, metres), (j) => parsePoint(j)); }
   catch (e) { // RRFS is the newest model: if the request fails with it, try the other four
     if (!/ 400$/.test(e.message)) throw e;
     const four = all.slice(0, 4);
-    return cached(key, pointUrl(lon, lat, metres, four), (j) => parsePoint(j, four));
+    return saved(key, pointUrl(lon, lat, metres, four), (j) => parsePoint(j, four));
   }
 }

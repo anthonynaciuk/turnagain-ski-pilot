@@ -328,6 +328,22 @@ const scenarios = {
     await p.waitForFunction(() => !document.querySelector('#zone-legend').hidden, null, { timeout: 15000 });
     return p;
   },
+  async broken() { // each DIY source failing, alone and together, on an Android-sized page
+    const p = await open({ liveDanger: true, diy: true }), body = () => p.textContent('#s-body'), wx = { on: true }, nrcs = { on: true };
+    await p.route('https://api.open-meteo.com/**', (r) => (wx.on || !r.request().url().includes('850hPa') ? r.fallback() : r.fulfill({ status: 429, headers: cors, json: { error: true, reason: 'Minutely API request limit exceeded.' } })));
+    await p.route('https://wcc.sc.egov.usda.gov/**', (r) => (nrcs.on ? r.fallback() : r.abort()));
+    const load = async (w, n) => { wx.on = w; nrcs.on = n; await p.evaluate(() => caches.delete('feeds-v1')); await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await p.selectOption('#region', 'diy-moraine'); await p.waitForFunction(() => /^DIY: (?!load)/.test(document.querySelector('#danger').textContent)); await p.click('#danger'); await p.waitForFunction(() => !/Loading the station/.test(document.querySelector('#s-body').textContent)); };
+    await load(true, false);
+    assert.match(await body(), /station could not be read \(no connection\).*weather model alone/); assert.match(await p.textContent('#danger'), /DIY: (Low|Moderate|Considerable|High)/); await shot(p, 'broken-station');
+    await load(false, true);
+    assert.match(await body(), /limit is used up for now/); await shot(p, 'broken-model');
+    await load(false, false);
+    assert.match(await p.textContent('#danger'), /DIY: no rating/); assert.match(await body(), /station could not be read.*model could not be read/); assert.match(await body(), /does not mean low danger/); await shot(p, 'broken-both');
+    wx.on = nrcs.on = true; await p.click('#diy-again');
+    await p.waitForFunction(() => /EstimateModerate/.test(document.querySelector('#s-body').textContent), null, { timeout: 15000 });
+    assert.match(await p.textContent('#danger'), /DIY: Moderate/);
+    return p;
+  },
   async diy() { // real station readings and real zone outlines; the weather model is made up
     const p = await open({ liveDanger: true, diy: true });
     await p.click('[data-wx=cloud]');
@@ -337,6 +353,16 @@ const scenarios = {
     console.log('DIY levels now', JSON.stringify(await colors()));
     assert.equal(await p.evaluate(() => new Set(window.__map.queryRenderedFeatures({ layers: ['diy-dot'] }).map((f) => f.properties.id)).size), 6, 'six station dots, zoomed out');
     await p.click('[data-wx=snow]'); await settle(p); await shot(p, 'diy-snow');
+    const spot = (at) => p.evaluate((x) => window.__map.project(x), at), card = () => p.waitForFunction(() => document.querySelector('#sheet').open && !/Loading the station/.test(document.querySelector('#s-body').textContent), null, { timeout: 15000 }).then(() => p.textContent('#s-title'));
+    for (const [name, at] of [['Moraine', [-148.99917, 61.37727]], ['Snowbird Glacier', [-149.21818, 61.8531]], ['Esther Island', [-148.0857, 60.798]], ['Cooper Lake', [-149.6936, 60.39027]], ['Exit Glacier', [-149.6228, 60.18957]], ['Nuka Glacier', [-150.71163, 59.69804]]]) {
+      await p.selectOption('#region', 'all'); await p.waitForTimeout(400);
+      let q = await spot(at); await p.touchscreen.tap(q.x + 4, q.y + 3); // zoomed out, a little off the dot
+      assert.equal(await card(), `DIY · ${name}`); await p.click('#s-close');
+      q = await spot(at); await p.touchscreen.tap(q.x, q.y); // and again zoomed in: the card, not a route pin
+      assert.equal(await card(), `DIY · ${name}`); assert.equal(await p.$$eval('.pin', (e) => e.length), 0);
+      await p.click('#s-close');
+    }
+    await p.selectOption('#region', 'all'); await p.waitForTimeout(400);
     await p.evaluate(() => window.__map.jumpTo({ center: [-149.3, 60.4], zoom: 8 })); await settle(p); await shot(p, 'diy-8');
     await p.click('[data-wx=snow]');
     for (const [id, a, b] of [['moraine', [-149.03, 61.39], [-149.0, 61.41]], ['snowbird', [-149.2, 61.875], [-149.17, 61.885]], ['esther', [-148.11, 60.80], [-148.09, 60.82]],

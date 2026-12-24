@@ -36,12 +36,23 @@ test('spring sun: only from March 1 to October 1, only on days that reach freezi
 const now = Date.parse('2026-12-24T18:00:00Z'), t0 = Date.parse('2026-12-16T09:00:00Z'), n = 24 * 14, a = DIY[0];
 const model = (o = {}) => DIY.map(() => ({ hourly: { time: Array.from({ length: n }, (_, i) => (t0 + i * HOUR) / 1000), ...Object.fromEntries(Object.entries({ temperature_2m: 15, precipitation: 0, snowfall: 0, wind_speed_10m: 5, wind_gusts_10m: 12, wind_speed_850hPa: 10, ...o }).map(([k, v]) => [k, Array(n).fill(v)])) } }));
 const readings = (until, f = () => 30) => { const values = []; for (let t = t0; t <= until; t += HOUR) values.push({ date: new Date(t - 9 * HOUR).toISOString().slice(0, 16).replace('T', ' '), value: f(t) }); return [{ stationTriplet: a.station, data: [{ stationElement: { elementCode: 'SNWD' }, values }] }]; };
-test('no rating at all when the station is stale, silent or unreachable, or the model is missing', () => {
-  assert.equal(build(a, readings(now), model(), now).at(now).level, 1);
-  assert.equal(build(a, readings(now - 7 * HOUR), model(), now).at(now), null);
-  assert.equal(build(a, readings(now, () => null), model(), now).at(now), null);
-  assert.equal(build(a, undefined, model(), now).at(now), null);
-  assert.equal(build(a, readings(now), { error: true }, now).at(now), null);
+test('one source missing: rate from the other and say so; both missing: no rating', () => {
+  const both = build(a, readings(now), model(), now), stale = build(a, readings(now - 7 * HOUR), model(), now);
+  assert.equal(both.at(now).level, 1); assert.equal(both.partial, '');
+  assert.equal(stale.at(now).level, 1); assert.match(stale.partial, /too old.*model alone/); assert.equal(stale.at(now).snow.station, null);
+  assert.match(build(a, readings(now, () => null), model(), now).partial, /no snow readings/);
+  assert.match(build(a, undefined, model(), now, { station: 'no connection' }).partial, /could not be read \(no connection\)/);
+  const none = build(a, undefined, { error: true }, now, { model: 'limit' });
+  assert.equal(none.at(now), null); assert.match(none.why, /station could not be read.*model could not be read \(limit\)/);
+});
+const full = (o) => { const r = readings(now, o.snow), add = (code, v) => r[0].data.push({ stationElement: { elementCode: code }, values: r[0].data[0].values.map((x) => ({ date: x.date, value: v })) }); add('WSPDX', o.wind); add('TOBS', 20); return r; };
+test('station alone: never Low, only for now, and not without a wind sensor', () => {
+  const snowy = build(a, full({ snow: (t) => 30 + (t > now - 12 * HOUR ? 11 : 0), wind: 20 }), undefined, now);
+  assert.equal(snowy.at(now).level, 3); assert.match(snowy.partial, /station alone/); assert.equal(snowy.at(now).snow.model, null); assert.equal(snowy.at(now + 24 * HOUR), null);
+  const quiet = build(a, full({ snow: () => 30, wind: 5 }), undefined, now);
+  assert.equal(quiet.at(now), null); assert.match(quiet.why, /not enough for a rating/);
+  const c = DIY.find((d) => !d.wind), r = full({ snow: () => 30, wind: 5 }); r[0].stationTriplet = c.station;
+  assert.match(build(c, r, undefined, now).why, /no wind sensor/);
 });
 test('the higher of station and model counts, and both are kept', () => {
   const h = build(a, readings(now, (t) => 30 + (t > now - 12 * HOUR ? 11 : 0)), model({ wind_speed_850hPa: 40 }), now).at(now);
@@ -58,7 +69,7 @@ test('circles: only when switched on, nearest station wins, and every circle has
   turn(true);
   for (const d of DIY) assert.equal(diyAt(...d.at), d);
   assert.equal(diyAt(-149.19, 60.73), undefined);
-  for (const { at: [x, y] } of DIY) for (let t = 0; t < 360; t += 5) for (const r of [5, 10, 14.95]) {
+  for (const { at: [x, y] } of DIY) for (let t = 0; t < 360; t += 5) for (const r of [1.5, 3, 3.95]) {
     const d = r / 69.05, k = (t * Math.PI) / 180; assert.ok(detailed(x + (d * Math.sin(k)) / Math.cos((y * Math.PI) / 180), y + d * Math.cos(k)), `${x} ${y} ${t}`);
   }
   // the fill: every station has pixels, and an official zone laid over one takes them away
