@@ -165,3 +165,10 @@ test('a level read from text is marked, and never replaces a rating or outlives 
   assert.equal(A.withText(A.readZone(zone(), now), p, now).label, 'Considerable');
   assert.equal(A.withText(z, { ...p, textLevel: 0 }, now), z);
 });
+test('a line is rated only by zones it is inside', () => {
+  const box = (w, s, e, n) => ({ type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] });
+  const fc = { features: [zone({ name: 'A' }, box(-149.5, 60.6, -149, 61), 8), zone({ name: 'B' }, null, 9)] };
+  assert.equal(A.zoneOn(fc, [-149.2, 60.8], 8).properties.name, 'A');
+  assert.equal(A.zoneOn(fc, [-148, 60.8], 8), undefined); // outside the outline: no borrowed rating
+  assert.equal(A.zoneOn(fc, [-148, 60.8], 9).properties.name, 'B'); // no outline in the feed
+});

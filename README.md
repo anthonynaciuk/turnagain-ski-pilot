@@ -65,7 +65,7 @@ Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where th
 - Clouds come from a coarse weather model. Expect valley-scale trends, not individual ridges.
 - The red line is a corridor. It does not draw switchbacks. Time uses the Munter method (4 units an hour) with no breaks or trail-breaking.
 - Local names such as Sunburst, Magnum, Cornbiscuit, Eddies and Seattle Ridge are missing: the open data used has no points for them. Add them in `tools/data/mkbase.py`.
-- Straight-line distance is capped at 7.5 miles. There is no offline mode.
+- Straight-line distance is capped at 15 miles. The search looks 35% of that distance to each side, less on the longest diagonals. A new long line loads roughly 7 to 11 MB. The line check reads danger and weather for each part of the line at the time you would reach it, and says where no center forecasts. There is no offline mode.
 
 ## Run it locally
 

@@ -44,6 +44,13 @@ export function readZone(f, now = Date.now()) {
     advice: p.travel_advice || '', link: safeLink(p.link), issued, expires, current, warning: !!p.warning?.product };
 }
 
+/** The zone whose outline holds a point on a line. The area's main zone stands in only when the feed gives it no
+ *  outline: a rating must not be claimed for ground outside the zone it was written for. */
+export function zoneOn(fc, point, fallbackId) {
+  const f = pickZone(fc, point, fallbackId);
+  return f && (!f.geometry || contains(f.geometry, point)) ? f : undefined;
+}
+
 /** Plain text from the feed's HTML. Always shown with textContent, never as HTML. */
 export function plain(html) {
   if (!html) return '';

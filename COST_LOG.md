@@ -86,7 +86,11 @@ About 33,000 output tokens, $3.00 and 42 minutes, including docs and push (last 
 
 About 6,000 output tokens, $0.50 and 4 minutes, including push (estimated at the end). Outside services: $0.
 
-**All nine rounds: about 365,000 output tokens, 2 hours 56 minutes, $24.50.**
+## Round 10: 15-mile lines, line check along the whole line (24 December 2026 UTC)
+
+About 23,000 output tokens, $2.90 and 14 minutes, including push (last minute estimated). Map data: no change. Outside services: $0.
+
+**All ten rounds: about 388,000 output tokens, 3 hours 10 minutes, $27.40.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

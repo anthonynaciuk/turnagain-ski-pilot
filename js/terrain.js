@@ -102,7 +102,7 @@ function lru(limit, make) {
   };
 }
 
-const heightCache = lru(140, async (x, y) => {
+const heightCache = lru(200, async (x, y) => {
   const res = await fetch(tileUrl(BASE_Z, x, y));
   if (!res.ok) throw new Error(`Elevation tile ${res.status}`);
   const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });

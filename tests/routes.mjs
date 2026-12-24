@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import * as T from '../js/terrain.js';
-import { solve } from '../js/route.js';
+import { margin, solve } from '../js/route.js';
 import { linesFor, wayCode, creekCode } from '../js/landcover.js';
 const PY = process.env.PY ?? 'python3', here = new URL('..', import.meta.url).pathname;
 const read = (f) => JSON.parse(readFileSync(`${here}data/ground/${f}.json`));
@@ -21,6 +21,9 @@ export const ROUTES = [
   ['Hatcher: Fishhook to Marmot', [-149.2651, 61.7666], [-149.2549, 61.7824]],
   ['Thompson: Worthington lot to Girls Mountain', [-145.7138, 61.1665], [-145.7763, 61.1821]],
   ['Thompson: pass lot, north side', [-145.7364, 61.1319], [-145.7650, 61.1480]],
+  ['Long, 15 mi diagonal: Tincan lot to Summit Lake', [-149.1988, 60.7957], [-149.5071, 60.6500]],
+  ['Long, 14 mi east-west: Gold Mint lot east', [-149.1969, 61.7785], [-148.7600, 61.7600]],
+  ['Long, 15 mi north-south: Seward to Moose Pass side', [-149.3700, 60.2220], [-149.3700, 60.4350]],
   ['Summit Lake: Tenderfoot lot up the east side', [-149.48382, 60.65918], [-149.4480, 60.6500]],
   ['Seward: Lost Lake trail lot to the alpine', [-149.43581, 60.15459], [-149.4200, 60.2150]],
   ['Front Range: Glen Alps lot to Flattop', [-149.67939, 61.10352], [-149.6670, 61.0895]],
@@ -47,7 +50,7 @@ sys.stdout.buffer.write(o.tobytes()+c.tobytes())`;
 const out = [];
 for (const [name, A, B] of ROUTES) {
   const [a, b] = [A, B].map(([x, y]) => [T.lonToX(x, 13), T.latToY(y, 13)]);
-  const cell = T.metresPerPixel((a[1] + b[1]) / 2, 13), span = Math.hypot(a[0] - b[0], a[1] - b[1]) * cell, pad = Math.max(1500, span * 0.35) / cell;
+  const cell = T.metresPerPixel((a[1] + b[1]) / 2, 13), span = Math.hypot(a[0] - b[0], a[1] - b[1]) * cell, pad = margin(a, b, cell);
   const x0 = Math.floor(Math.min(a[0], b[0]) - pad), y0 = Math.floor(Math.min(a[1], b[1]) - pad);
   const w = Math.ceil(Math.max(a[0], b[0]) + pad) - x0, h = Math.ceil(Math.max(a[1], b[1]) + pad) - y0, n = (w + 2) * (h + 2) * 4;
   const cells = cellsIn([T.xToLon(x0, 13), T.yToLat(y0 + h, 13), T.xToLon(x0 + w, 13), T.yToLat(y0, 13)]).map((c) => c.join('-')), parts = cells.map(read);
@@ -58,7 +61,7 @@ for (const [name, A, B] of ROUTES) {
     start: [a[0] - x0, a[1] - y0], end: [b[0] - x0, b[1] - y0], ways: linesFor(roads, x0, y0, w, h, wayCode), creeks: linesFor(water, x0, y0, w, h, creekCode) });
   if (!r) { console.log(name, 'NO ROUTE'); process.exitCode = 1; continue; }
   const s = r.stats, mi = (m) => (m / 1609.344).toFixed(2), ft = (m) => Math.round(m * 3.28084);
-  console.log(`${name}: ${mi(s.distance)} mi, +${ft(s.gain)} -${ft(s.loss)} ft, on way ${mi(s.onWay)} mi, trees ${mi(s.inTrees)} mi, max ${s.maxSlope.toFixed(0)}°, >30° ${ft(s.over30)} ft, ${Date.now() - t} ms, ${w}x${h}`);
+  console.log(`${name}: ${mi(span)} mi apart, ${mi(s.distance)} mi, +${ft(s.gain)} -${ft(s.loss)} ft, on way ${mi(s.onWay)} mi, trees ${mi(s.inTrees)} mi, max ${s.maxSlope.toFixed(0)}°, >30° ${ft(s.over30)} ft, ${Date.now() - t} ms, ${w}x${h}`);
   console.log(`    ${terrainFlagsText(r)}`);
   out.push({ name, path: r.path.map(([x, y]) => [T.xToLon(x + x0, 13), T.yToLat(y + y0, 13)]) });
 }

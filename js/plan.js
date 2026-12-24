@@ -49,6 +49,25 @@ export function stretches(samples, spacing, test, gap = 60) {
 }
 
 /** Where the line itself is on 30°+ ground that a forecast problem names by aspect and elevation. */
-export const problemStretches = (samples, spacing, product, bands) => (product?.problems ?? []).map((p) => ({
-  problem: p, parts: stretches(samples, spacing, (s) => s.slope >= 30 && hits(p, s.aspect, bandOf(s.elev * FT, bands)))
+export const problemStretches = (samples, spacing, product, bands, on = () => true) => (product?.problems ?? []).map((p) => ({
+  problem: p, parts: stretches(samples, spacing, (s) => on(s) && s.slope >= 30 && hits(p, s.aspect, bandOf(s.elev * FT, bands)))
 })).filter((x) => x.parts.length);
+
+/** When you pass each sample, in ms after the start: the climbing time shared out by distance and height gained. */
+export function passing(samples, spacing, up) {
+  let sum = 0;
+  const at = samples.map((s, i) => (sum += i ? spacing / 1000 + Math.max(0, s.elev - samples[i - 1].elev) / 100 : 0));
+  return at.map((x) => (sum ? (x / sum) * up : 0));
+}
+
+/** Points to report weather at: start, about every 3 miles (or halfway), the high point and the end. */
+export function markers(samples, spacing) {
+  const last = samples.length - 1, miles = (last * spacing) / MILE, parts = Math.max(2, Math.min(6, Math.round(miles / 3)));
+  const top = samples.reduce((b, s, i) => (s.elev > samples[b].elev ? i : b), 0), near = (a, b) => Math.abs(a - b) < last * 0.07;
+  const out = [{ name: 'Start', i: 0 }];
+  for (let k = 1; k < parts; k++) out.push({ name: parts === 2 ? 'Halfway' : `Mile ${((miles * k) / parts).toFixed(1)}`, i: Math.round((last * k) / parts) });
+  const keep = out.filter((m) => !m.i || !near(m.i, top));
+  if (top) keep.push({ name: 'High point', i: top });
+  if (!near(top, last)) keep.push({ name: 'End', i: last });
+  return keep.sort((a, b) => a.i - b.i);
+}

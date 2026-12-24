@@ -16,6 +16,15 @@ export function slopeCost(deg) {
   return Infinity;
 }
 
+export const LONGEST = 15; // miles in a straight line
+const MOST = 9e6; // elevation pixels in one search, to stay within a phone's memory
+/** Pixels to search on each side of two points: 35% of the distance, trimmed on long diagonals but never under 5 km. */
+export function margin([ax, ay], [bx, by], cell) {
+  const dx = Math.abs(ax - bx), dy = Math.abs(ay - by), full = Math.max(1500 / cell, Math.hypot(dx, dy) * 0.35);
+  const fits = (Math.sqrt((dx - dy) ** 2 + 4 * MOST) - dx - dy) / 4; // solves (dx + 2p)(dy + 2p) = MOST
+  return Math.min(full, Math.max(5000 / cell, fits));
+}
+
 export const TRAIL = 1, ROAD = 2;
 const WAY = [1, 0.5, 0.45];  // open ground, trail, road
 const TREES = 3;             // extra cost of a cell fully covered by trees 3 m or taller

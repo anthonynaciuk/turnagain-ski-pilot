@@ -73,3 +73,19 @@ test('aspect is the way the slope faces', () => {
   const a = (f) => R.describe([[50, 30], [60, 30]], grid(f)).samples[2].aspect;
   assert.deepEqual([a((x, y) => y * 0.5), a((x) => -x * 0.5), a((x, y) => -y * 0.5), a((x) => x * 0.5)], [0, 2, 4, 6]);
 });
+
+test('long lines: search margin, passing times and weather points', () => {
+  const at = (dx, dy) => [[0, 0], [dx, dy], 10];
+  assert.equal(R.margin(...at(50, 0)), 150);
+  for (const [x, y] of [[1200, 0], [0, 1200], [848, 848]]) assert.ok(Math.abs(R.margin(...at(x, y)) - Math.hypot(x, y) * 0.35) < 1e-9); // unchanged up to the old limit
+  assert.ok(Math.abs(R.margin(...at(2400, 0)) - 840) < 1e-9);
+  const p = R.margin(...at(1700, 1700)); assert.ok(p >= 500 && p < 660 && (1700 + 2 * p) ** 2 < 9.01e6);
+  const flat = (n, e = () => 0) => Array.from({ length: n }, (_, i) => ({ elev: e(i) }));
+  assert.deepEqual(P.passing(flat(5), 100, 400).map(Math.round), [0, 100, 200, 300, 400]);
+  const up = P.passing(flat(5, (i) => Math.min(i, 2) * 100), 100, 1000); // the climb takes most of the time
+  assert.ok(up[2] > 800 && up[4] === 1000);
+  const names = (n, e) => P.markers(flat(n, e), 20).map((m) => m.name);
+  assert.deepEqual(names(201, (i) => i), ['Start', 'Halfway', 'High point']);
+  const long = names(1610, (i) => 1000 - Math.abs(i - 700)); // 20 miles, high point part way
+  assert.equal(long[0], 'Start'); assert.equal(long.at(-1), 'End'); assert.ok(long.includes('High point') && long.length >= 6 && long.length <= 8);
+});

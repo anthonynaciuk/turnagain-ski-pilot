@@ -1,5 +1,6 @@
 import * as maplibregl from '../vendor/maplibre-gl.mjs';
 import contour from '../vendor/maplibre-contour.mjs';
+import { LONGEST, margin } from './route.js';
 import * as T from './terrain.js';
 import * as Wx from './weather.js';
 import * as Av from './avalanche.js';
@@ -248,19 +249,25 @@ const inWorker = (msg, transfer) => new Promise((ok, bad) => {
 const START_TEXT = 'Then tap your end point. The track prefers trails, roads and low-angle ground.';
 $('r-text').textContent = START_TEXT;
 
-/** Ties a line to the forecast zone and weather where the line is, wherever the map is looking. */
+/** Ties every part of a line to its own forecast zone and weather, wherever the map is looking. A sample's `zone` is
+ *  its place in `zones`, or -1 where no center forecasts. */
 async function attach(r) {
-  const m = r.samples[r.samples.length >> 1], area = regionAt(m.lon, m.lat);
-  r.bands = BANDS_FT[2815];
+  r.zones = [];
   const jobs = [Av.loadZones().then(async ({ fc, sample }) => {
-    const f = Av.pickZone(fc, [m.lon, m.lat], area?.zone);
-    if (!f) return;
-    r.zone = Av.readZone(f);
-    r.bands = BANDS_FT[r.zone.id] ?? r.bands;
-    r.assumed = ASSUMED_BANDS.has(r.zone.id);
-    if (!sample) { r.product = await Av.loadProduct(r.zone.center, r.zone.id); r.zone = Av.withText(r.zone, r.product); }
+    const seen = new Map();
+    for (const s of r.samples) {
+      const f = Av.zoneOn(fc, [s.lon, s.lat], regionAt(s.lon, s.lat)?.zone);
+      if (f && !seen.has(f)) { seen.set(f, r.zones.length); const id = +f.id; r.zones.push({ zone: Av.readZone(f), bands: BANDS_FT[id] ?? BANDS_FT[2815], assumed: ASSUMED_BANDS.has(id) || !BANDS_FT[id], sample }); }
+      s.zone = f ? seen.get(f) : -1;
+    }
+    if (!sample) await Promise.all(r.zones.map(async (z) => {
+      try { z.product = await Av.loadProduct(z.zone.center, z.zone.id); z.zone = Av.withText(z.zone, z.product); } catch (e) { z.failed = true; console.warn(e); }
+    }));
   })];
-  jobs.push((inArea(m.lon, m.lat) ? weather : wideWeather).then((g) => { r.grid = g; }));
+  for (const s of r.samples) s.far = !inArea(s.lon, s.lat);
+  r.grids = {};
+  if (r.samples.some((s) => !s.far)) jobs.push(weather.then((g) => { r.grids.near = g; }));
+  if (r.samples.some((s) => s.far)) jobs.push(wideWeather.then((g) => { r.grids.far = g; }));
   for (const x of await Promise.allSettled(jobs)) if (x.reason) console.warn('Line data:', x.reason);
 }
 function showFlags() {
@@ -269,14 +276,14 @@ function showFlags() {
   const features = [];
   if (route) {
     const s = route.samples, line = (kind, p) => { const c = s.slice(p.from, p.to + 1).map((q) => [q.lon, q.lat]); if (c.length > 1) features.push({ type: 'Feature', properties: { kind }, geometry: { type: 'LineString', coordinates: c } }); };
-    const { product, bands } = route, flags = Sheets.terrainFlags(route);
+    const flags = Sheets.terrainFlags(route);
     flags.find((f) => f.key === 'above')?.parts.forEach((p) => line('above', p));
-    if (Av.ratingsAt(product, picked())) Plan.problemStretches(s, route.spacing, product, bands).forEach((x) => x.parts.forEach((p) => line('problem', p)));
+    Sheets.lineZones(route, picked()).forEach((z) => z.problems.forEach((x) => x.parts.forEach((p) => line('problem', p))));
     $('b-check').textContent = `Line check${flags.length ? ` · ${flags.length} flag${flags.length > 1 ? 's' : ''}` : ''}`;
   }
   map.getSource('flags').setData({ type: 'FeatureCollection', features });
 }
-$('b-check').onclick = () => route && Sheets.lineSheet({ route, time: picked(), ...route });
+$('b-check').onclick = () => route && Sheets.lineSheet({ route, time: picked() });
 $('b-time').onclick = () => route && Sheets.timelineSheet({ route, time: picked() });
 
 async function computeRoute() {
@@ -288,12 +295,12 @@ async function computeRoute() {
   const cell = T.metresPerPixel((a[1] + b[1]) / 2, z);
   const span = Math.hypot(a[0] - b[0], a[1] - b[1]) * cell;
   if (span < 60) return say('Points are too close', 'Drag one of them further away.');
-  if (span > 12000) return say('Points are too far apart', 'The pilot handles up to 7.5 miles in a straight line.');
-  say('Finding a track…');
+  if (span > LONGEST * Plan.MILE) return say('Points are too far apart', `The limit is ${LONGEST} miles in a straight line. These are ${(span / Plan.MILE).toFixed(1)} miles apart.`);
+  say('Finding a track…', span > 12000 ? 'Long lines load more terrain and take longer.' : '');
   $('busy').textContent = 'Reading terrain…';
   $('busy').hidden = false;
   try {
-    const pad = Math.max(1500, span * 0.35) / cell;
+    const pad = margin(a, b, cell);
     const x0 = Math.floor(Math.min(a[0], b[0]) - pad), y0 = Math.floor(Math.min(a[1], b[1]) - pad);
     const w = Math.ceil(Math.max(a[0], b[0]) + pad) - x0, h = Math.ceil(Math.max(a[1], b[1]) + pad) - y0;
     const W = T.xToLon(x0, z), E = T.xToLon(x0 + w, z), N = T.yToLat(y0, z), S = T.yToLat(y0 + h, z);
@@ -311,10 +318,10 @@ async function computeRoute() {
     if (id !== job) return;
     route = r;
     showFlags();
-    const over = r.samples.filter((p) => p.above).length * r.spacing, known = pins.every((p) => inArea(p.getLngLat().lng, p.getLngLat().lat));
+    const over = r.samples.filter((p) => p.above).length * r.spacing, out = r.samples.filter((p) => p.far).length;
     const s = r.stats, mi = (m) => (m / 1609.344).toFixed(1), ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
     say(`${mi(s.distance)} mi · ${ft(s.gain).toLocaleString()} ft up · about ${Math.floor(min / 60)} h ${min % 60} min`,
-      `${known ? `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.` : 'No trail or tree data this far out.'} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.`,
+      `${out === r.samples.length ? 'No trail or tree data this far out.' : `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.${out ? ' Part of the line has no trail or tree data.' : ''}`} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.`,
       [over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`].filter(Boolean).join('. '));
   } catch (e) {
     console.warn(e);
@@ -327,7 +334,8 @@ loaded.then(() => {
   arrive();
   map.on('moveend', arrive);
   map.on('click', (e) => {
-    if (regional()) { // too far out to plan: go to the area instead
+    const ending = pins.length === 1 && map.getZoom() >= 8.5; // a long line's end may need a wider view
+    if (regional() && !ending) { // too far out to plan: go to the area instead
       const far = (q) => { const p = map.project(middle(q)); return Math.hypot(p.x - e.point.x, p.y - e.point.y); };
       const [r] = REGIONS.filter((q) => { const a = map.project([q.bounds[0], q.bounds[3]]), b = map.project([q.bounds[2], q.bounds[1]]); return e.point.x > a.x - 12 && e.point.x < b.x + 12 && e.point.y > a.y - 12 && e.point.y < b.y + 12; }).sort((a, b) => far(a) - far(b));
       return r ? goTo(r) : map.jumpTo({ center: e.lngLat, zoom: 11 });

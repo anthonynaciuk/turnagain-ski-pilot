@@ -98,45 +98,73 @@ export function terrainFlags(route) {
   return out;
 }
 
-export function lineSheet({ route, time, product, zone, bands, assumed, grid }) {
-  const { samples, spacing, stats } = route, up = Plan.climbTime(stats, settings().pace), body = [];
-  const ratings = Av.ratingsAt(product, time), flags = terrainFlags(route), problems = ratings ? Plan.problemStretches(samples, spacing, product, bands) : [];
+/** The line's forecast zones in the order you reach them, each with the ratings and problems for when you get there. */
+export function lineZones(route, time) {
+  const { samples, spacing } = route, pass = Plan.passing(samples, spacing, Plan.climbTime(route.stats, settings().pace));
+  return route.zones.map((z, k) => {
+    const on = (s) => s.zone === k, enter = time + pass[samples.findIndex(on)], leave = time + pass[samples.findLastIndex(on)], ratings = Av.ratingsAt(z.product, enter);
+    return { ...z, on, enter, leave, ratings, problems: ratings ? Plan.problemStretches(samples, spacing, z.product, z.bands, on) : [] };
+  });
+}
+
+function zoneDanger({ zone, bands, assumed, product, failed, sample, on, enter, leave, ratings, problems }, { samples, spacing }, many) {
+  const out = [];
+  if (many) out.push(el('p.zone', el('strong', zone.name), el('span.mute', ` · ${mi(Plan.lengthWhere(samples, spacing, on))}, from ${clock(enter)}`)));
+  if (ratings?.some(Boolean)) {
+    const here = (b) => (s) => on(s) && Av.bandOf(s.elev * FT, bands) === b, used = [2, 1, 0].filter((b) => samples.some(here(b)));
+    out.push(el('div.bands', used.map((b) => el('div', el('span', bandNames(bands)[b]), chip(ratings[b]), el('span.mute', mi(Plan.lengthWhere(samples, spacing, here(b))))))));
+    if (enter >= +product.expires) out.push(el('p.mute', 'This is the center’s outlook for the next day. Read the new forecast before you go.'));
+    else if (leave >= +product.expires) out.push(el('div.box.warn', `This forecast expires at ${clock(+product.expires)}, while you are still on this part of the line.`));
+    if (assumed) out.push(el('p.mute', 'Elevation cutoffs are assumed to match Turnagain Pass. Check them in the full forecast.'));
+  } else if (zone.fromText && enter < +zone.expires) out.push(el('div.box.warn', el('strong', `${zone.label}, read from the text`), 'The center gave no rating by elevation. This comes from its written summary, so read that first.'));
+  else out.push(el('div.box.warn', el('strong', failed ? 'Forecast could not be loaded' : 'No rating for this time'), sample ? 'avalanche.org could not be reached.' : `${zone.name} has no danger rating here that covers it. That does not mean low danger.`));
+  if (ratings) {
+    for (const { problem, parts } of problems) out.push(el('div.box.warn', el('strong', `Crosses ${problem.name} · ${mi(parts.reduce((a, p) => a + p.length, 0))}`),
+      parts.slice(0, 3).map((p) => el('span', `${p.aspects.join(', ')}-facing, ${Math.round(p.slope[0])}° to ${Math.round(p.slope[1])}°, ${ft(p.elev[0])} to ${ft(p.elev[1])} ft`)), parts.length > 3 && el('span.mute', `and ${parts.length - 3} more`)));
+    if (!problems.length) out.push(el('p', 'The line itself is not on 30° or steeper ground that this forecast names. Slopes above it may be. This is not a safety rating.'));
+  }
+  return out;
+}
+
+export function lineSheet({ route, time }) {
+  const { samples, spacing, stats, grids } = route, up = Plan.climbTime(stats, settings().pace), pass = Plan.passing(samples, spacing, up), body = [];
+  const flags = terrainFlags(route), zones = lineZones(route, time), bare = Plan.lengthWhere(samples, spacing, (s) => !(s.zone >= 0)), many = zones.length > 1 || (zones.length && bare > 0);
   body.push(el('p.mute', `If you start climbing ${dayTime(time)}. Move the slider on the map to change it.`));
-  body.push(profile(route, [{ parts: flags.find((f) => f.key === 'above')?.parts ?? [], color: '#ffd166' }, { parts: problems.flatMap((p) => p.parts), color: '#f7941e' }]));
+  body.push(profile(route, [{ parts: flags.find((f) => f.key === 'above')?.parts ?? [], color: '#ffd166' }, { parts: zones.flatMap((z) => z.problems.flatMap((p) => p.parts)), color: '#f7941e' }]));
 
   body.push(el('h3', 'Danger on this line'));
-  if (ratings?.some(Boolean)) {
-    const used = [2, 1, 0].filter((b) => samples.some((s) => Av.bandOf(s.elev * FT, bands) === b));
-    body.push(el('div.bands', used.map((b) => el('div', el('span', bandNames(bands)[b]), chip(ratings[b]), el('span.mute', mi(Plan.lengthWhere(samples, spacing, (s) => Av.bandOf(s.elev * FT, bands) === b)))))));
-    if (time >= +product.expires) body.push(el('p.mute', 'This is the center’s outlook for the next day. Read the new forecast before you go.'));
-    if (assumed) body.push(el('p.mute', 'Elevation cutoffs are assumed to match Turnagain Pass. Check them in the full forecast.'));
-  } else if (zone?.fromText && time < +zone.expires) body.push(el('div.box.warn', el('strong', `${zone.label}, read from the text`), 'The center gave no rating by elevation. This comes from its written summary, so read that first.'));
-  else body.push(el('div.box.warn', el('strong', 'No rating for this time'), `${zone?.name ?? 'This area'} has no danger rating that covers it. That does not mean low danger.`));
-
-  if (ratings) {
-    body.push(el('h3', 'Crosses forecast problems'));
-    for (const { problem, parts } of problems) body.push(el('div.box.warn', el('strong', `${problem.name} · ${mi(parts.reduce((a, p) => a + p.length, 0))}`),
-      parts.slice(0, 3).map((p) => el('span', `${p.aspects.join(', ')}-facing, ${Math.round(p.slope[0])}° to ${Math.round(p.slope[1])}°, ${ft(p.elev[0])} to ${ft(p.elev[1])} ft`)), parts.length > 3 && el('span.mute', `and ${parts.length - 3} more`)));
-    if (!problems.length) body.push(el('p', 'The line itself is not on 30° or steeper ground that the forecast names. Slopes above it may be. This is not a safety rating.'));
-  }
+  for (const z of zones) body.push(...zoneDanger(z, route, many));
+  if (bare) body.push(el('div.box.warn', el('strong', `No forecast zone · ${zones.length ? mi(bare) : 'the whole line'}`), 'No avalanche center covers this ground. That does not mean low danger.'));
 
   body.push(el('h3', 'Terrain flags'));
   for (const f of flags) body.push(el(`div.box.${f.cls}`, el('strong', f.title), el('span', f.text)));
   body.push(el('p.mute', flags.length ? 'Yellow on the map marks slopes above you. Orange marks forecast problems.' : 'None found. That is not a safety rating.'));
 
   body.push(el('h3', 'Weather on the line'));
-  if (!grid) body.push(el('p.mute', 'No weather loaded for this area.'));
+  /** Weather at a sample when you pass it: null past the end of the forecast, undefined when none loaded. */
+  const wx = (i) => {
+    const s = samples[i], g = s.far ? grids.far : grids.near, t = time + pass[i];
+    if (!g) return undefined;
+    const h = g.times.findLastIndex((x) => x <= t);
+    return h < 0 || t > g.times.at(-1) + HOUR ? null : { ...Wx.weatherAt(g, h, s.lon, s.lat, s.elev), i, t };
+  };
+  const marks = Plan.markers(samples, spacing), top = samples.reduce((b, s, i) => (s.elev > samples[b].elev ? i : b), 0);
+  if (!grids.near && !grids.far) body.push(el('p.mute', 'No weather loaded for this area.'));
   else {
-    if (grid.sample) body.push(el('div.box.bad', el('strong', 'Made-up sample weather'), 'Open-Meteo could not be reached.'));
-    const top = samples.reduce((b, s, i) => (s.elev > samples[b].elev ? i : b), 0);
-    const rows = [['Start', 0], ['Halfway', top >> 1], ['High point', top]].map(([name, i]) => {
-      const t = time + (up * i) / Math.max(1, samples.length - 1), h = grid.times.findLastIndex((x) => x <= t), s = samples[i];
-      if (h < 0 || t > grid.times.at(-1) + HOUR) return el('tr', el('td', name), el('td', { colSpan: 4 }, 'Beyond the forecast'));
-      const w = Wx.weatherAt(grid, h, s.lon, s.lat, s.elev);
-      return el('tr', el('td', name, el('div.mute', `${ft(s.elev * FT)} ft, ${clock(t)}`)), el('td', `${Math.round(w.temp)}°F`), el('td', `${Wx.compass(w.dir)} ${Math.round(w.wind)}`, el('div.mute', `gust ${Math.round(w.gust)}`)), el('td', inches(w.snow24)), el('td', `${Math.round(w.cloud)}%`));
+    if (grids.near?.sample || grids.far?.sample) body.push(el('div.box.bad', el('strong', 'Made-up sample weather'), 'Open-Meteo could not be reached.'));
+    const rows = marks.map(({ name, i }) => {
+      const w = wx(i);
+      if (!w) return el('tr', el('td', name), el('td', { colSpan: 4 }, w === null ? 'Beyond the forecast' : 'Not loaded'));
+      return el('tr', el('td', name, el('div.mute', `${ft(samples[i].elev * FT)} ft, ${clock(w.t)}`)), el('td', `${Math.round(w.temp)}°F`), el('td', `${Wx.compass(w.dir)} ${Math.round(w.wind)}`, el('div.mute', `gust ${Math.round(w.gust)}`)), el('td', inches(w.snow24)), el('td', `${Math.round(w.cloud)}%`));
     });
-    const peak = time + up, h = grid.times.findLastIndex((x) => x <= peak), sky = peak <= grid.times.at(-1) + HOUR && h >= 0 && Wx.weatherAt(grid, h, samples[top].lon, samples[top].lat).cloud;
-    if (sky !== false) body.push(el(`div.box${Wx.isClear(sky) ? '' : '.warn'}`, el('div.row', el('strong', 'Clear sky at the high point?'), el('strong', Wx.isClear(sky) ? 'Yes' : 'No')), el('span.mute', `${Math.round(sky)}% cloud at ${clock(peak)}. Under 50% counts as clear.`)));
+    const peak = wx(top);
+    if (peak) body.push(el(`div.box${Wx.isClear(peak.cloud) ? '' : '.warn'}`, el('div.row', el('strong', 'Clear sky at the high point?'), el('strong', Wx.isClear(peak.cloud) ? 'Yes' : 'No')), el('span.mute', `${Math.round(peak.cloud)}% cloud at ${clock(peak.t)}. Under 50% counts as clear.`)));
+    // the worst anywhere on the line, checked about every half mile
+    const every = Math.max(1, Math.round(800 / spacing)), all = samples.map((_, i) => i).filter((i) => i % every === 0 || i === samples.length - 1).map(wx), known = all.filter(Boolean);
+    if (known.length) {
+      const most = (k) => known.reduce((b, w) => (w[k] > b[k] ? w : b)), where = (w) => `at mile ${((w.i * spacing) / Plan.MILE).toFixed(1)}, ${clock(w.t)}`, g = most('gust'), c = most('cloud');
+      body.push(el('p', `Strongest gust ${Math.round(g.gust)} mph ${where(g)}. Most cloud ${Math.round(c.cloud)}% ${where(c)}.${known.length < all.length ? ' Part of the line has no weather.' : ''}`));
+    }
     body.push(el('table', el('thead', el('tr', ['', 'Temp', 'Wind mph', 'Snow 24 h', 'Cloud'].map((h) => el('th', h)))), el('tbody', rows)),
       el('p.mute', 'Model weather for the wider area. Ridges are usually windier than this.'));
   }

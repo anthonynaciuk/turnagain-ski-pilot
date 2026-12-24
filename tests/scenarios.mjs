@@ -45,6 +45,14 @@ async function open({ endsIn = 20, ack = true, intro = false, storm = false, wai
 }
 const shot = (page, name) => page.screenshot({ path: `${out}/s-${name}.png` });
 const settle = async (page) => { await page.waitForTimeout(800); await page.waitForFunction(() => window.__map.loaded() && window.__map.areTilesLoaded(), null, { timeout: 25000 }).catch(() => console.log('map still loading')); };
+/** Sets a start up close, zooms out to see 15 miles, then sets the end: as you would on a phone. */
+async function longRoute(page, name, from, to) {
+  const fit = (x, zoom) => page.evaluate(([c, z]) => window.__map.jumpTo({ center: c, zoom: z }), [x, zoom]);
+  const tap = async (x) => { const p = await page.evaluate((q) => window.__map.project(q), x); await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(450); };
+  await fit(from, 11); await tap(from);
+  await fit([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], 9); await tap(to);
+  return result(page, name);
+}
 async function route(page, name, from, to) {
   await page.evaluate(([a, b]) => window.__map.fitBounds([[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]], { padding: { top: 190, bottom: 60, left: 60, right: 90 }, duration: 0 }), [from, to]);
   for (const q of [from, to]) {
@@ -52,6 +60,9 @@ async function route(page, name, from, to) {
     await page.touchscreen.tap(p.x, p.y);
     await page.waitForTimeout(450);
   }
+  return result(page, name);
+}
+async function result(page, name) {
   await page.waitForFunction(() => /ft up|No track|Could not|Points/.test(document.querySelector('#r-title').textContent), null, { timeout: 30000 });
   const txt = await page.$eval('#route', (e) => e.innerText.replace(/\n/g, ' ')), warn = await page.textContent('#r-warn');
   console.log(`${name}: ${txt} | ${warn}`);
@@ -240,6 +251,32 @@ const scenarios = {
     assert.equal(await shown(), false, 'remembered');
     return p;
   },
+  async long() {
+    const p = await open();
+    // two zones with a strip between them that no center covers; the first forecast expires during the trip
+    const box = (w, e) => ({ type: 'Polygon', coordinates: [[[w, 60], [e, 60], [e, 61], [w, 61], [w, 60]]] });
+    const zone = (id, name, n, geometry, ends) => ({ type: 'Feature', id, geometry, properties: { name, center_id: 'CNFAIC', center: 'Chugach', danger_level: n, link: 'https://www.cnfaic.org/', start_date: iso(-4), end_date: iso(ends), warning: { product: null } } });
+    await p.route('https://api.avalanche.org/**', (r) => {
+      const u = r.request().url(), one = (id, ends, level) => ({ ...forecast, id, forecast_zone: [{ id }], published_time: iso(-4) + 'Z', expires_time: iso(ends) + 'Z', danger: forecast.danger.map((d) => ({ ...d, lower: level, middle: level, upper: level })) });
+      const all = [one(2815, 1.5, 4), one(2816, 40, 2)];
+      r.fulfill({ headers: cors, json: u.includes('map-layer') ? { type: 'FeatureCollection', features: [zone(2815, 'Turnagain Pass and Girdwood', 4, box(-149.3, -149), 1.5), zone(2816, 'Summit Lake', 2, box(-149.7, -149.4), 40)] }
+        : u.includes('/product/') ? all.find((x) => u.endsWith(`/${x.id}`)) : all });
+    });
+    await p.reload(); await p.waitForSelector('#hour:not([disabled])');
+    const t = Date.now(), r = await longRoute(p, 'long', [-149.1988, 60.7957], [-149.5071, 60.65]);
+    console.log('15-mile line took', ((Date.now() - t) / 1000).toFixed(1), 's in the browser');
+    await settle(p); await shot(p, 'long');
+    await p.click('#b-check');
+    const s = await sheet(p), low = s.toLowerCase();
+    for (const w of ['Turnagain Pass and Girdwood', 'Summit Lake', 'No forecast zone', 'while you are still on this part', 'High', 'Moderate', 'Strongest gust', 'Most cloud', 'Mile ', 'High point']) assert.ok(low.includes(w.toLowerCase()), `line check lacks ${w}`);
+    assert.ok(low.indexOf('turnagain pass and') < low.indexOf('summit lake'), 'zones in travel order');
+    await shot(p, 'long-check');
+    await p.$eval('#sheet', (e) => { e.scrollTop = 1e5; }); await shot(p, 'long-weather');
+    await p.click('#s-close'); await p.click('#clear');
+    await longRoute(p, 'too far', [-149.1988, 60.7957], [-149.56, 60.62]).catch(() => {});
+    assert.match(await p.textContent('#route'), /The limit is 15 miles/);
+    return p;
+  },
   async areas() {
     const p = await open({ liveDanger: true }), fixed = [];
     p.on('request', (r) => { if (r.url().includes('/data/dem/')) fixed.push(r.url()); });
@@ -256,7 +293,9 @@ const scenarios = {
       await p.click('#s-close');
       await route(p, id, a, b);
       await p.click('#b-check');
-      assert.match(await sheet(p), /line check/i);
+      const check = await sheet(p);
+      assert.match(check, /line check/i);
+      console.log('  line check:', check.replace(/\s+/g, ' ').slice(120, 420));
       await p.click('#s-close'); await p.click('#clear');
     }
     // north of Hatcher Pass: slope and relief must both use the corrected elevation tiles
