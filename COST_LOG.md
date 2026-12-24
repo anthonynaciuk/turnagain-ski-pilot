@@ -114,7 +114,11 @@ About 21,000 output tokens, $1.10 and 11 minutes, including docs and push (last 
 
 About 29,000 output tokens, $2.40 and 13 minutes, including docs and push (last minute estimated). Two new free feeds, USGS and the National Weather Service, no keys. Map data: no change. Outside services: $0.
 
-**All sixteen rounds: about 548,000 output tokens, 4 hours 59 minutes, $42.40.**
+## Round 17: Portage and Whittier combined (24 December 2026 UTC)
+
+About 16,000 output tokens, $0.90 and 10 minutes, including docs and push (last minute estimated). Map data: no change. Outside services: $0.
+
+**All seventeen rounds: about 564,000 output tokens, 5 hours 9 minutes, $43.30.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

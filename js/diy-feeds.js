@@ -33,3 +33,18 @@ export function fromNws(id, json, gauge) {
   if (gauge) { let sum = 0; lists.PREC = new Map([...wet].sort((a, b) => a[0] - b[0]).map(([t, v]) => [t + HOUR, (sum += v)])); }
   return row(id, lists);
 }
+
+/** Several stations as one area. Rain and snow come from the first, temperature from the first that has it, wind from
+ *  whichever blew hardest that hour. `rows` may hold nulls for stations that could not be read. `source` names the
+ *  station behind each hour's gust, by the same clock labels. */
+export function combine(area, rows) {
+  const lists = { TOBS: new Map(), WSPDV: new Map(), WSPDX: new Map() }, source = new Map(), values = (r, c) => r?.data.find((d) => d.stationElement.elementCode === c)?.values ?? [];
+  if (!rows.some(Boolean)) return null;
+  rows.forEach((r, i) => {
+    for (const v of values(r, 'TOBS')) if (!lists.TOBS.has(v.date)) lists.TOBS.set(v.date, v.value);
+    for (const c of ['WSPDV', 'WSPDX']) for (const v of values(r, c)) if (!(lists[c].get(v.date) >= v.value)) { lists[c].set(v.date, v.value); if (c === 'WSPDX') source.set(v.date, area.parts[i].name); }
+  });
+  const data = Object.entries(lists).map(([elementCode, m]) => ({ stationElement: { elementCode }, values: [...m].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([date, value]) => ({ date, value })) }));
+  data.push({ stationElement: { elementCode: 'PREC' }, values: values(rows[0], 'PREC') });
+  return { stationTriplet: area.station, data, source, silent: area.parts.filter((_, i) => !rows[i]).map((q) => q.name) };
+}

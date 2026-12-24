@@ -323,7 +323,7 @@ async function showOwn(area, again = false) {
 /** The station a tap is on or right beside, if any. */
 function stationAt(point, reach) {
   if (!Diy.isOn()) return undefined;
-  const far = (a) => { const p = map.project(a.at); return Math.hypot(p.x - point.x, p.y - point.y); };
+  const far = (a) => Math.min(...Diy.spots(a).map((q) => { const p = map.project(q.at); return Math.hypot(p.x - point.x, p.y - point.y); }));
   return Diy.DIY.filter((a) => far(a) <= reach).sort((a, b) => far(a) - far(b))[0];
 }
 function paintOwn() {

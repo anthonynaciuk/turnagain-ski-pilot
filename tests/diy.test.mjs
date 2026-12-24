@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { estimate, levelFrom, replay, rise, solar, steady, HOUR } from '../js/diy-rules.js';
 import { DIY, build, diyAt, owners, turn } from '../js/diy.js';
-import { fromNws, fromUsgs } from '../js/diy-feeds.js';
+import { combine, fromNws, fromUsgs } from '../js/diy-feeds.js';
 import { cellsIn, detailed } from '../js/regions.js';
 
 test('the owner’s table: wind by new snow', () => {
@@ -99,9 +99,14 @@ test('gauge stations: water counts as snow only when it freezes at ridge height'
   assert.ok(Math.abs(at(34).snow.station - 10) <= 1); assert.equal(at(34).level, 2); // 34 °F by the lake is 24 °F up high
   assert.equal(at(50).snow.station, 0);
 });
-test('Whittier measures no snow: it says so, uses the model for snow and never rates alone', () => {
-  const w = DIY.find((d) => d.snow === 'none'), r = gauge(w, 30); r[0].data.shift();
-  const h = build(w, r, model(), now).at(now);
-  assert.equal(h.snow.station, null); assert.equal(h.wind.station, 28); assert.equal(h.level, 2);
-  assert.match(build(w, r, undefined, now).why, /does not measure snow/);
+test('combined area: snow from the lake gauge, wind from whichever station blew hardest, each one named', () => {
+  const p = DIY.find((d) => d.parts), names = p.parts.map((q) => q.name), nws = (o) => fromNws('x', { features: Array.from({ length: 40 }, (_, i) => ({ properties: { timestamp: new Date(now - i * HOUR).toISOString(), ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { value: v }])) } })) }, 'precipitationLastHour' in o);
+  const lake = nws({ temperature: 1, windGust: 30, precipitationLastHour: 1.27 }), west = nws({ temperature: 5, windGust: 70 }), east = nws({ temperature: 5, windGust: 20 });
+  const at = (rows, m = model()) => build(p, [combine(p, rows)], m, now), all = at([lake, west, east]), h = all.at(now);
+  assert.ok(Math.abs(h.snow.station - 12) <= 1.5, h.snow.station); assert.ok(Math.abs(h.wind.station - 43.5) < 0.1); assert.equal(all.windFrom(now), names[1]);
+  assert.ok(h.temp.station < 32, 'temperature from the lake'); assert.deepEqual(all.silent, []);
+  const two = at([lake, null, east]); assert.equal(two.windFrom(now), names[0]); assert.deepEqual(two.silent, [names[1]]);
+  const windOnly = at([null, west, east]); assert.equal(windOnly.at(now).snow.station, null); assert.equal(windOnly.at(now).snow.used, 0);
+  assert.match(at([null, west, east], null).why, /snow gauge could not be read/);
+  assert.equal(combine(p, [null, null, null]), null);
 });

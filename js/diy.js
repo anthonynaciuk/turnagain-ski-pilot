@@ -1,16 +1,17 @@
-// DIY areas: a personal danger estimate within 4 miles of ten weather stations, on ground no avalanche center covers.
+// DIY areas: a personal danger estimate in nine 4-mile circles around weather stations, on ground no avalanche center covers.
 // Off until switched on, on this phone only. Station readings come from the NRCS snow survey,
 // USGS and the National Weather Service, the model from Open-Meteo.
 import { contains } from './avalanche.js';
 import { latToY, yToLat } from './terrain.js';
 import { cached } from './store.js';
-import { fromNws, fromUsgs } from './diy-feeds.js';
+import { combine, fromNws, fromUsgs } from './diy-feeds.js';
 import { DAY, HOUR, WARMUP, estimate } from './diy-rules.js';
 
 export const MILES = 4;
 /** `ridge` (feet) is about the 85th percentile of ground height in the circle. `wind`: does the station measure it?
- *  `snow`: 'gauge' has no depth sensor but weighs rain and snow, 'none' measures neither; otherwise it has snow depth.
- *  `dry`: rain and melted snow count as new snow only in hours that are freezing at ridge height. */
+ *  `snow`: 'gauge' has no depth sensor but weighs rain and snow; otherwise it has snow depth.
+ *  `dry`: rain and melted snow count as new snow only in hours that are freezing at ridge height.
+ *  `parts`: several stations read as one, the snow gauge first. */
 export const DIY = [
   { id: 'diy-moraine', name: 'Moraine', station: '1035:AK:SNTL', at: [-148.99917, 61.37727], feet: 2010, ridge: 4700, wind: true },
   { id: 'diy-snowbird', name: 'Snowbird Glacier', station: '1334:AK:SNTLT', at: [-149.21818, 61.8531], feet: 4990, ridge: 5000, wind: true },
@@ -20,9 +21,13 @@ export const DIY = [
   { id: 'diy-nuka', name: 'Nuka Glacier', station: '1037:AK:SNTL', at: [-150.71163, 59.69804], feet: 1230, ridge: 3800, wind: true },
   { id: 'diy-wolverine', name: 'Wolverine Glacier', feed: 'USGS', station: 'USGS-15236895', at: [-148.9371, 60.38691], feet: 3247, ridge: 4300, wind: true, snow: 'gauge', dry: true },
   { id: 'diy-grandview', name: 'Grandview', station: '956:AK:SNTL', at: [-149.06313, 60.60832], feet: 1070, ridge: 4000, wind: false, dry: true },
-  { id: 'diy-portage', name: 'Portage Lake', feed: 'NWS', station: 'PATO', at: [-148.8333, 60.7833], feet: 95, ridge: 2900, wind: true, snow: 'gauge', dry: true },
-  { id: 'diy-whittier', name: 'Whittier', feed: 'NWS', station: 'WHLA2', at: [-148.7261, 60.7761], feet: 56, ridge: 2800, wind: true, snow: 'none', dry: true }
-].map((a) => { const [x, y] = a.at; return { feed: 'NRCS', ...a, diy: true, link: a.feed === 'USGS' ? `https://waterdata.usgs.gov/monitoring-location/${a.station}/` : a.feed === 'NWS' ? `https://www.weather.gov/wrh/timeseries?site=${a.station}` : `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${a.station.split(':')[0]}`, view: [[x - 0.13, y - 0.055], [x + 0.13, y + 0.055]], bounds: [x - 0.12, y - 0.06, x + 0.12, y + 0.06] }; });
+  // one area from three stations by the lake and the tunnel: no alpine wind station works within 5 miles (Tincan is 10, Sunburst 12)
+  { id: 'diy-portage', name: 'Portage and Whittier', feed: 'NWS', station: 'PATO', at: [-148.78, 60.78], feet: 95, ridge: 2900, wind: true, snow: 'gauge', dry: true, parts: [
+    { name: 'Portage Lake', station: 'PATO', at: [-148.8333, 60.7833], feet: 95 },
+    { name: 'Tunnel, Portage side', station: 'WRTA2', at: [-148.8127, 60.79], feet: 115 },
+    { name: 'Tunnel, Whittier side', station: 'WHLA2', at: [-148.7261, 60.7761], feet: 56 }
+  ] }
+].map((a) => { const [x, y] = a.at; return { feed: 'NRCS', ...a, diy: true, parts: a.parts?.map((q) => ({ ...q, link: `https://www.weather.gov/wrh/timeseries?site=${q.station}` })), link: a.feed === 'USGS' ? `https://waterdata.usgs.gov/monitoring-location/${a.station}/` : a.feed === 'NWS' ? `https://www.weather.gov/wrh/timeseries?site=${a.station}` : `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${a.station.split(':')[0]}`, view: [[x - 0.13, y - 0.055], [x + 0.13, y + 0.055]], bounds: [x - 0.12, y - 0.06, x + 0.12, y + 0.06] }; });
 
 const KEY = 'diy-v1';
 let on = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
@@ -33,10 +38,12 @@ const miles = ([x, y], lon, lat) => Math.hypot((x - lon) * Math.cos((y * Math.PI
 /** The DIY area a point is in (the nearest station within reach), or undefined. Always undefined when switched off. */
 export const diyAt = (lon, lat) => (on ? DIY.filter((a) => miles(a.at, lon, lat) <= MILES).sort((a, b) => miles(a.at, lon, lat) - miles(b.at, lon, lat))[0] : undefined);
 const GRAY = '#8A97A4', PALE = '#dfe6ec';
+/** The station or stations of an area. */
+export const spots = (a) => a.parts ?? [a];
 /** Rings and station dots. `colorOf(id)` gives {color, line}; without it everything is gray. */
 export const circles = (colorOf = () => ({ color: GRAY, line: PALE })) => ({ type: 'FeatureCollection', features: DIY.flatMap((a) => {
   const [x, y] = a.at, r = MILES / 69.05, ring = Array.from({ length: 73 }, (_, i) => { const t = (i * Math.PI) / 36; return [x + (r * Math.sin(t)) / Math.cos((y * Math.PI) / 180), y + r * Math.cos(t)]; });
-  return [{ type: 'Feature', properties: { ring: 1, id: a.id, ...colorOf(a.id) }, geometry: { type: 'LineString', coordinates: ring } }, { type: 'Feature', properties: { id: a.id, ...colorOf(a.id), label: `${a.name} station\n${a.feet.toLocaleString()}′` }, geometry: { type: 'Point', coordinates: a.at } }];
+  return [{ type: 'Feature', properties: { ring: 1, id: a.id, ...colorOf(a.id) }, geometry: { type: 'LineString', coordinates: ring } }, ...spots(a).map((q) => ({ type: 'Feature', properties: { id: a.id, ...colorOf(a.id), label: `${q.name}${a.parts ? '' : ' station'}\n${q.feet.toLocaleString()}′` }, geometry: { type: 'Point', coordinates: q.at } }))];
 }) });
 
 const ymd = (t) => new Date(t).toISOString().slice(0, 10);
@@ -75,7 +82,7 @@ export function build(area, stations, model, now = Date.now(), trouble = {}) {
     model: { temp: cold, snow: times.map((_, i) => Math.max(fall[i] ?? 0, cold[i] !== null && cold[i] <= 33 ? (rain[i] ?? 0) * 10 : 0)), wind: times.map((_, i) => (high[i] === null ? ten[i] : Math.max(high[i], ten[i] ?? 0))) } });
   if (noModel) {
     if (!area.wind) return none(`${noModel} This station has no wind sensor, so it cannot give a rating alone.`);
-    if (area.snow === 'none') return none(`${noModel} This station does not measure snow, so it cannot give a rating alone.`);
+    if (area.snow === 'gauge' && !raw.PREC.slice(Math.max(0, last - 23), last + 1).some((v) => v !== null)) return none(`${noModel} The snow gauge could not be read either, so the wind alone cannot give a rating.`);
     for (const h of hours) h.snow.model = null;
     hours = hours.filter((h) => h.t <= times[last] + 6 * HOUR);
     // sheltered sensors read low: a station alone is not enough to call it Low
@@ -84,6 +91,12 @@ export function build(area, stations, model, now = Date.now(), trouble = {}) {
   if (!hours.length) return none(noModel || 'The weather model has gaps.');
   const newest = (k) => raw[k].slice(0, seen + 1).findLast((v) => v !== null) ?? null, end = hours.at(-1).t + HOUR;
   return { area, hours, partial: noStation ? `${noStation} This rating is from the weather model alone.` : noModel ? `${noModel} This rating is from the station alone, for now only.` : '',
+    silent: row?.silent ?? [],
+    windFrom: (t) => { // which station gave the strongest gust in the 24 hours up to t
+      const i = Math.min(times.findLastIndex((x) => x <= t), seen), from = Math.max(0, times.findLastIndex((x) => x <= t) - 23); let k = -1;
+      for (let h = from; h <= i; h++) if (raw.WSPDX[h] !== null && (k < 0 || raw.WSPDX[h] > raw.WSPDX[k])) k = h;
+      return k < 0 ? null : row.source?.get(new Date(times[k] - 9 * HOUR).toISOString().slice(0, 16).replace('T', ' ')) ?? null;
+    },
     read: noStation ? null : Math.min(times[seen], now), now: noStation ? null : { depth: newest('SNWD'), temp: newest('TOBS'), wind: newest('WSPDV'), gust: newest('WSPDX') },
     gust: (t) => { const i = times.findLastIndex((x) => x <= t), g = col('wind_gusts_10m').slice(Math.max(0, i - 23), i + 1).filter((x) => x !== null); return i < 0 || !g.length ? null : Math.max(...g); },
     at: (t) => (t < times[0] || t > end ? null : hours.findLast((h) => h.t <= t) ?? null) };
@@ -95,11 +108,16 @@ let job = null, made = 0, failed = 0;
 export function loadDiy(again = false) {
   if (!job || again || Date.now() - made > (failed ? 65e3 : 18e5)) {
     made = Date.now();
-    const alone = DIY.filter((a) => a.feed !== 'NRCS');
-    job = Promise.allSettled([cached('diy-model', modelUrl(), 60, 360), cached('diy-nrcs', stationUrl(made), 30, 360), ...alone.map((a) => cached(`diy-${a.station}`, oneUrl(a), 30, 360, unpack(a)))]).then(([m, nrcs, ...rest]) => {
+    const alone = DIY.filter((a) => a.feed !== 'NRCS'), one = (a) => cached(`diy-${a.station}`, oneUrl(a), 30, 360, unpack(a));
+    const several = (a) => Promise.allSettled(a.parts.map((q, i) => one({ ...q, feed: a.feed, snow: i ? '' : a.snow }))).then((got) => {
+      for (const r of got) if (r.reason) console.warn('DIY areas:', r.reason);
+      if (got.every((r) => r.reason)) throw got[0].reason;
+      return combine(a, got.map((r) => r.value ?? null));
+    });
+    job = Promise.allSettled([cached('diy-model', modelUrl(), 60, 360), cached('diy-nrcs', stationUrl(made), 30, 360), ...alone.map((a) => (a.parts ? several(a) : one(a)))]).then(([m, nrcs, ...rest]) => {
       const all = [m, nrcs, ...rest];
       for (const r of all) if (r.reason) console.warn('DIY areas:', r.reason);
-      failed = all.some((r) => r.reason) ? failed + 1 : 0;
+      failed = all.some((r) => r.reason || r.value?.silent?.length) ? failed + 1 : 0;
       return new Map(DIY.map((a) => { const s = a.feed === 'NRCS' ? nrcs : rest[alone.indexOf(a)]; return [a.id, build(a, a.feed === 'NRCS' ? s.value : s.value && [s.value], m.value, Date.now(), { station: s.reason && reason(s.reason), model: m.reason && reason(m.reason) })]; }));
     });
   }
