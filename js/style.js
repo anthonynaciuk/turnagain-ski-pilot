@@ -36,6 +36,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       wind: { type: 'geojson', data: empty },
       areas: { type: 'geojson', data: areas },
       diy: { type: 'geojson', data: diy },
+      zones: { type: 'geojson', data: empty },
       flags: { type: 'geojson', data: empty },
       over: { type: 'geojson', data: empty },
       water: { type: 'geojson', data: empty, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Overture Maps' },
@@ -68,6 +69,10 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       { id: 'weather', type: 'raster', source: 'weather', paint: { 'raster-fade-duration': 0 } },
       { id: 'sky', type: 'raster', source: 'sky', maxzoom: REGIONAL, layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(REGIONAL - 0.6, 1, REGIONAL, 0) } },
       { id: 'over-coast', type: 'line', source: 'over', maxzoom: REGIONAL, filter: kind('coast'), paint: { 'line-color': '#0b1016', 'line-width': 0.9, 'line-opacity': 0.55 } }, // stays readable on cloud
+      // Official forecast zones, colored by the day's danger, for when you are zoomed out. Gone before slope shading starts.
+      { id: 'zone-fill', type: 'fill', source: 'zones', maxzoom: 10, paint: { 'fill-color': ['get', 'color'], 'fill-opacity': zoom(8, 0.34, 10, 0) } },
+      { id: 'zone-case', type: 'line', source: 'zones', maxzoom: 10, layout: round, paint: { 'line-color': '#0b1016', 'line-width': 3, 'line-opacity': zoom(9.2, 0.6, 10, 0) } },
+      { id: 'zone-line', type: 'line', source: 'zones', maxzoom: 10, layout: round, paint: { 'line-color': ['get', 'line'], 'line-width': 1.4, 'line-opacity': zoom(9.2, 1, 10, 0) } },
       { id: 'slope', type: 'raster', source: 'slope', paint: { 'raster-opacity': 0.5, 'raster-resampling': 'nearest', 'raster-fade-duration': 0 } },
       { id: 'contour', type: 'line', source: 'contours', 'source-layer': 'contours', filter: ['all', ['==', ['get', 'level'], 0], ['>', ['get', 'ele'], 0]],
         paint: { 'line-color': '#e6ebf0', 'line-width': 0.6, 'line-opacity': zoom(11, 0.24, 13, 0.36, 15, 0.45) } },
@@ -110,15 +115,16 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       { id: 'diy-name', type: 'symbol', source: 'areas', filter: ['==', ['get', 'diy'], 1], maxzoom: 9.5,
         layout: { 'text-field': ['concat', ['get', 'name'], ['case', ['==', ['get', 'sky'], ''], '', ['concat', '\n', ['get', 'sky']]]], 'text-font': FONT, 'text-size': 11.5, 'text-line-height': 1.1, 'text-padding': 2,
           // beside the dot, else further out past the forecast areas' names; a name that fits nowhere waits until you zoom in
-          'text-variable-anchor-offset': ['left', [0.7, 0], 'left', [1.6, 1], 'bottom', [0, -2.4], 'left', [5.5, 0], 'left', [5.5, 1.4], 'top', [0, 2], 'left', [6.8, 0.4]] },
+          'text-variable-anchor-offset': ['left', [0.7, 0], 'left', [1.6, 1], 'bottom', [0, -2.4], 'left', [5.5, 0], 'left', [5.5, 1.4], 'top', [0, 2], 'left', [6.8, 0.4], 'left', [11.8, 0]] },
         paint: { ...HALO, 'text-color': '#e3c2ff', 'text-halo-width': 2.2 } },
       { id: 'area-name', type: 'symbol', source: 'areas', filter: ['all', ['has', 'sky'], ['==', ['get', 'diy'], 0]], maxzoom: 10,
         layout: { 'text-field': ['format', ['get', 'name'], {}, ['match', ['get', 'sky'], '', '', 'Sun/Cloud', '\nSun', ['concat', '\n', ['get', 'sky']]],
           { 'font-scale': 1.25, 'text-color': ['match', ['get', 'sky'], ['Clear', 'Sun/Cloud'], '#ffe04a', 'Stormy', '#a9c4ff', '#fff'] },
           ['case', ['==', ['get', 'sky'], 'Sun/Cloud'], '/Cloud', ''], { 'font-scale': 1.25, 'text-color': '#fff' }],
         'text-font': FONT, 'text-size': 13.5, 'text-line-height': 1.1, 'text-allow-overlap': true,
-        // close neighbours sit on opposite sides: Turnagain to the right of its pass, the rest centered
-        'text-anchor': ['match', ['get', 'id'], 'turnagain', 'bottom-left', 'center'], 'text-offset': ['match', ['get', 'id'], 'turnagain', ['literal', [2.6, 0.6]], ['literal', [0, 0]]], 'text-ignore-placement': false, 'text-padding': 6 }, paint: { ...HALO, 'text-color': '#8fd3ff', 'text-halo-width': 2.4 } },
+        // names sit beside their zones, so that the danger colors show when you are zoomed far out
+        'text-justify': 'auto', 'text-anchor': ['match', ['get', 'id'], ['turnagain', 'summit', 'seward'], 'left', 'bottom'],
+        'text-offset': ['match', ['get', 'id'], 'turnagain', ['literal', [2.4, -0.2]], 'summit', ['literal', [2, 0.9]], 'seward', ['literal', [1.8, 1.3]], 'front', ['literal', [0, -1.3]], 'hatcher', ['literal', [0, -0.7]], ['literal', [0, -1.2]]], 'text-ignore-placement': false, 'text-padding': 6 }, paint: { ...HALO, 'text-color': '#8fd3ff', 'text-halo-width': 2.4 } },
       text('peak-name', 'places', kind('peak'), zoom(11, 11, 14, 13), HALO, { 'icon-image': 'peak', 'text-anchor': 'top', 'text-offset': [0, 0.5] }, { minzoom: DETAIL })
     ]
   };

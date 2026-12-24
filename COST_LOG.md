@@ -94,7 +94,11 @@ About 23,000 output tokens, $2.90 and 14 minutes, including push (last minute es
 
 About 70,000 output tokens, $7.20 and 36 minutes, including docs and push (last minutes estimated). Map data went from 246 MB to 290 MB. Outside services: $0; station data is free and needs no key.
 
-**All eleven rounds: about 458,000 output tokens, 3 hours 46 minutes, $34.60.**
+## Round 12: forecast zones colored by danger (24 December 2026 UTC)
+
+About 12,000 output tokens, $2.30 and 9 minutes, including docs and push (last minutes estimated). Map data: no change. Outside services: $0.
+
+**All twelve rounds: about 470,000 output tokens, 3 hours 55 minutes, $36.90.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

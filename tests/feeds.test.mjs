@@ -55,6 +55,12 @@ test('Hatcher Pass summary has no ratings; Thompson Pass forecast does', () => {
   assert.deepEqual(A.ratingsAt(v, Date.UTC(2026, 11, 20, 20)), [3, 3, 3]);
   assert.equal(A.ratingsAt(v, now), null); // expired, with no outlook for the next day
 });
+test('map color: highest band, then the outlook, then nothing; an expired rating never counts', () => {
+  const H = 36e5, z = { current: true, level: 3, expires: new Date(now + 5 * H) }, p = { issued: new Date(now - H), expires: new Date(now + 5 * H), today: [1, 2, 4], tomorrow: [1, 2, 2] };
+  assert.deepEqual([-3, 0, 6, 30].map((h) => A.levelAt(z, p, now + h * H, now)), [4, 4, 2, 0]);
+  assert.deepEqual([0, 6].map((h) => A.levelAt(z, null, now + h * H, now)), [3, 0]);
+  assert.equal(A.levelAt({ ...z, current: false }, null, now, now), 0);
+});
 test('newest published forecast for the right zone', () => {
   const p = (id, t, z, o = {}) => ({ id, status: 'published', product_type: 'forecast', published_time: t, forecast_zone: [{ id: z }], ...o });
   const list = [p(1, '2026-12-20T16:00:00Z', 5), p(2, '2026-12-21T16:00:00Z', 5), p(3, '2026-12-22T16:00:00Z', 6), p(4, '2026-12-22T16:00:00Z', 5, { product_type: 'weather' }), p(5, '2026-12-22T17:00:00Z', 5, { status: 'draft' })];

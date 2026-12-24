@@ -24,11 +24,15 @@ header { position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top))
 .toggles button { height: 34px; padding: 0 10px; border: 0; border-radius: 12px; background: none; color: var(--mute); }
 .toggles button[aria-pressed="true"] { color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
 #region { height: 34px; max-width: 136px; padding: 0 6px 0 9px; border: 0; font: inherit; color: var(--text); }
-#legend, #sky-legend { padding: 5px 6px 3px; font-size: 10px; line-height: 1.2; color: var(--text); display: flex; pointer-events: none; }
+#legend, #sky-legend, #zone-legend { padding: 5px 6px 3px; font-size: 10px; line-height: 1.2; color: var(--text); display: flex; pointer-events: none; }
 #legend span { width: 20px; text-align: center; }
 #legend i { display: block; height: 6px; margin-bottom: 2px; }
 #legend span:first-child i { border-radius: 3px 0 0 3px; }
 #legend span:last-child i { border-radius: 0 3px 3px 0; }
+#zone-legend { gap: 6px; padding: 6px 9px; align-items: center; }
+#zone-legend b { font-weight: 500; }
+#zone-legend i { width: 13px; height: 9px; border-radius: 2px; display: inline-block; }
+#zone-legend div { display: flex; gap: 2px; }
 #sky-legend { gap: 9px; padding: 6px 9px; margin-left: auto; }
 #sky-legend span { display: flex; align-items: center; gap: 4px; }
 #sky-legend i { width: 9px; height: 9px; border-radius: 2px; }

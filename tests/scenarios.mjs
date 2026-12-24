@@ -278,6 +278,26 @@ const scenarios = {
     assert.match(await p.textContent('#route'), /The limit is 15 miles/);
     return p;
   },
+  async zones() { // live outlines and forecasts
+    const p = await open({ liveDanger: true }), seen = () => p.evaluate(() => Object.fromEntries(window.__map.querySourceFeatures('zones').map((f) => [f.properties.id, f.properties.level])));
+    await p.selectOption('#region', 'all'); await p.waitForTimeout(6000); await settle(p); await shot(p, 'zones-all');
+    const today = await seen(); console.log('zones now', JSON.stringify(today));
+    for (const id of [2815, 2816, 2817, 2818, 2152, 1610]) assert.ok(id in today, `zone ${id}`);
+    assert.equal(await p.isHidden('#zone-legend'), false);
+    await p.click('#days span:nth-child(5)'); await settle(p);
+    const late = await seen(); console.log('zones day five', JSON.stringify(late)); assert.ok(Object.values(late).every((n) => n === 0));
+    await p.click('#days span:nth-child(1)');
+    await p.click('[data-wx=wind]'); await settle(p); await shot(p, 'zones-wind');
+    await p.click('[data-wx=wind]');
+    for (const z of [7.5, 9]) { await p.evaluate((q) => window.__map.jumpTo({ center: [-149.3, 60.85], zoom: q }), z); await settle(p); await shot(p, `zones-${z}`); }
+    await p.selectOption('#region', 'all'); await settle(p); // tapping a name goes to its area, though the name sits beside it
+    const n = await p.evaluate(() => { const m = window.__map; for (let y = 90; y < 600; y += 6) for (let x = 0; x < 390; x += 6) if (m.queryRenderedFeatures([x, y], { layers: ['area-name'] })[0]?.properties.id === 'seward') return [x + 6, y + 6]; });
+    await p.touchscreen.tap(...n); await p.waitForFunction(() => document.querySelector('#region').value === 'seward');
+    await p.selectOption('#region', 'turnagain'); await settle(p);
+    assert.equal(await p.isHidden('#zone-legend'), true);
+    assert.equal(await p.evaluate(() => window.__map.queryRenderedFeatures({ layers: ['zone-fill', 'zone-line'] }).length), 0);
+    return p;
+  },
   async diy() { // real station readings and real zone outlines; the weather model is made up
     const p = await open({ liveDanger: true, diy: true });
     await p.click('[data-wx=cloud]'); await settle(p); await shot(p, 'diy-all');

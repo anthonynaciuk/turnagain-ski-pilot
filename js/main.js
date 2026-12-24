@@ -201,14 +201,14 @@ async function startWeather() {
   $('days').replaceChildren();
   for (let i = g.first; last - i >= 12; i += 24) { // the feed starts at Alaska midnight
     const s = el('span', i > g.first ? new Date(g.times[i] + 12 * 36e5).toLocaleDateString('en-US', { timeZone: Wx.TZ, weekday: 'short', day: 'numeric' }) : 'Today');
-    s.onclick = () => { slider.value = i > g.first ? Math.min(last, i + 12) : Math.max(g.first, g.times.findLastIndex((t) => t <= Date.now())); showWeather(); showFlags(); }; // noon that day
+    s.onclick = () => { slider.value = i > g.first ? Math.min(last, i + 12) : Math.max(g.first, g.times.findLastIndex((t) => t <= Date.now())); showWeather(); showFlags(); paintZones(); }; // noon that day
     s.style.left = `${(100 * (i - g.first)) / (last - g.first)}%`;
     $('days').append(s);
   }
   showWeather();
   showFlags();
 }
-$('hour').addEventListener('input', () => { showWeather(); showFlags(); if (danger?.diy) showDanger(); });
+$('hour').addEventListener('input', () => { showWeather(); showFlags(); paintZones(); if (danger?.diy) showDanger(); });
 $('b-diy').onclick = () => Sheets.diyAbout();
 for (const b of document.querySelectorAll('[data-wx]')) b.onclick = () => {
   if (b.dataset.wx === 'cloud' && !regional()) { kind = 'cloud'; goRegional(); }
@@ -239,12 +239,45 @@ function arrive() {
   const r = (!far && [regionAt(...at), Diy.diyAt(...at)].filter(Boolean).sort((a, b) => off(a) - off(b))[0]) || null;
   if (r) try { localStorage.setItem('area', r.id); } catch { /* not remembered */ }
   showGround();
+  showZones();
   pick.value = far ? 'all' : r?.id ?? '';
   if (!pins.length) far ? say('Where to ski?', 'Dark is clear, white is cloud, blue is snow or rain. Tap the map to zoom in there.') : say('Tap the map to set your start', START_TEXT);
   readout();
   if (grid) showSky();
   showWind();
   loadDanger().catch((e) => { console.warn(e); $('danger').lastElementChild.textContent = 'Danger unavailable'; });
+}
+
+// ---- official forecast zones, colored by danger, while zoomed out ----
+let outlines = null;
+const CENTERS = new Set(REGIONS.map((r) => r.center));
+$('zone-legend').append(el('b', 'Danger'), el('div', Av.COLORS.slice(1).map((c, i) => { const e = el('i'); e.style.background = c; if (i === 4) e.style.outline = '1px solid #fff'; return e; })), (() => { const e = el('i'); e.style.background = Av.COLORS[0]; return e; })(), 'none');
+function paintZones() {
+  const on = regional() && !!outlines;
+  $('zone-legend').hidden = !on;
+  if (!on) return;
+  map.getSource('zones').setData({ type: 'FeatureCollection', features: outlines.map(({ f, zone, product }) => {
+    const n = Av.levelAt(zone, product, picked());
+    return { type: 'Feature', properties: { id: zone.id, level: n, color: Av.COLORS[n], line: n === 5 ? '#fff' : n ? Av.COLORS[n] : '#dfe6ec' }, geometry: f.geometry };
+  }) });
+}
+/** Outlines and overall ratings come in one file. The full forecasts add the next-day outlook and levels given in words. */
+async function loadOutlines() {
+  const { fc, sample } = await Av.loadZones();
+  if (sample) return; // never color the map from made-up ratings
+  outlines = fc.features.filter((f) => f.geometry && CENTERS.has(f.properties.center_id)).map((f) => ({ f, zone: Av.readZone(f) }));
+  if (!outlines.length) { outlines = null; return; }
+  await loaded;
+  paintZones();
+  await Promise.all(outlines.map(async (o) => {
+    try { o.product = await Av.loadProduct(o.zone.center, o.zone.id); o.zone = Av.withText(o.zone, o.product); } catch (e) { console.warn('Forecast zone:', e); }
+  }));
+  paintZones();
+}
+let asked = false;
+function showZones() {
+  if (regional() && !asked) { asked = true; loadOutlines().catch((e) => { asked = false; console.warn('Forecast zones:', e); }); }
+  paintZones();
 }
 
 // ---- up-track ----
@@ -363,6 +396,8 @@ loaded.then(() => {
   map.on('click', (e) => {
     const ending = pins.length === 1 && map.getZoom() >= 8.5; // a long line's end may need a wider view
     if (regional() && !ending) { // too far out to plan: go to the area instead
+      const [name] = map.queryRenderedFeatures(e.point, { layers: ['area-name', 'diy-name'] }), named = name && PLACES.find((q) => q.id === name.properties.id);
+      if (named) return goTo(named);
       const far = (q) => { const p = map.project(middle(q)); return Math.hypot(p.x - e.point.x, p.y - e.point.y); };
       const [r] = PLACES.filter((q) => { const a = map.project([q.bounds[0], q.bounds[3]]), b = map.project([q.bounds[2], q.bounds[1]]); return e.point.x > a.x - 12 && e.point.x < b.x + 12 && e.point.y > a.y - 12 && e.point.y < b.y + 12; }).sort((a, b) => far(a) - far(b));
       return r ? goTo(r) : map.jumpTo({ center: e.lngLat, zoom: 11 });
