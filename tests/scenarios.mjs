@@ -243,7 +243,7 @@ const scenarios = {
     await p.waitForTimeout(300);
     await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
     await p.waitForTimeout(200);
-    assert.equal(await shown(), true, 'cannot be dismissed');
+    await p.waitForFunction(() => document.querySelector('#safety').open, null, { timeout: 5000 }); // cannot be dismissed: it comes straight back
     await shot(p, 'safety');
     for (let i = 0; i < 3; i++) await p.click('#safety .main');
     assert.equal(await shown(), false);
@@ -296,6 +296,17 @@ const scenarios = {
     await p.selectOption('#region', 'turnagain'); await settle(p);
     assert.equal(await p.isHidden('#zone-legend'), true);
     assert.equal(await p.evaluate(() => window.__map.queryRenderedFeatures({ layers: ['zone-fill', 'zone-line'] }).length), 0);
+    return p;
+  },
+  async retry() { // the feed is down at first, then answers: the outlines must appear without a reload
+    const p = await open({ liveDanger: true }); let down = true;
+    await p.route('https://api.avalanche.org/**', (r) => (down ? r.abort() : r.continue()));
+    await p.reload(); await p.waitForSelector('#hour:not([disabled])');
+    await p.selectOption('#region', 'all'); await p.waitForTimeout(2500);
+    assert.equal(await p.isHidden('#zone-legend'), true);
+    down = false;
+    await p.evaluate(() => window.__map.panBy([3, 0], { duration: 0 }));
+    await p.waitForFunction(() => !document.querySelector('#zone-legend').hidden, null, { timeout: 15000 });
     return p;
   },
   async diy() { // real station readings and real zone outlines; the weather model is made up

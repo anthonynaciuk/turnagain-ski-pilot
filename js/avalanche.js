@@ -103,9 +103,10 @@ export function ratingsAt(product, time) {
   return time < +product.expires + DAY ? product.tomorrow : null;
 }
 /** One level for a zone at a moment: the highest band the center rated for it, else its overall rating while that is
- *  current, else 0. Hours already past today count as now. */
+ *  current, else 0. Once a forecast has expired its outlook no longer counts: the area shows as expired too. Hours
+ *  already past today count as now. */
 export function levelAt(zone, product, time, now = Date.now()) {
-  const t = Math.max(time, now), top = Math.max(0, ...(ratingsAt(product, t) ?? []));
+  const t = Math.max(time, now), live = product?.expires && now < +product.expires, top = Math.max(0, ...((live && ratingsAt(product, t)) || []));
   return top || (zone.current && t < +zone.expires ? zone.level : 0);
 }
 export const bandOf = (feet, [low, high]) => (feet >= high ? 2 : feet >= low ? 1 : 0);

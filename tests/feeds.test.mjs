@@ -60,6 +60,7 @@ test('map color: highest band, then the outlook, then nothing; an expired rating
   assert.deepEqual([-3, 0, 6, 30].map((h) => A.levelAt(z, p, now + h * H, now)), [4, 4, 2, 0]);
   assert.deepEqual([0, 6].map((h) => A.levelAt(z, null, now + h * H, now)), [3, 0]);
   assert.equal(A.levelAt({ ...z, current: false }, null, now, now), 0);
+  assert.equal(A.levelAt({ ...z, current: false }, p, now + 6 * H, now + 6 * H), 0); // expired: not even its outlook
 });
 test('newest published forecast for the right zone', () => {
   const p = (id, t, z, o = {}) => ({ id, status: 'published', product_type: 'forecast', published_time: t, forecast_zone: [{ id: z }], ...o });

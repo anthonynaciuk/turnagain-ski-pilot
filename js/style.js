@@ -115,7 +115,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       { id: 'diy-name', type: 'symbol', source: 'areas', filter: ['==', ['get', 'diy'], 1], maxzoom: 9.5,
         layout: { 'text-field': ['concat', ['get', 'name'], ['case', ['==', ['get', 'sky'], ''], '', ['concat', '\n', ['get', 'sky']]]], 'text-font': FONT, 'text-size': 11.5, 'text-line-height': 1.1, 'text-padding': 2,
           // beside the dot, else further out past the forecast areas' names; a name that fits nowhere waits until you zoom in
-          'text-variable-anchor-offset': ['left', [0.7, 0], 'left', [1.6, 1], 'bottom', [0, -2.4], 'left', [5.5, 0], 'left', [5.5, 1.4], 'top', [0, 2], 'left', [6.8, 0.4], 'left', [11.8, 0]] },
+          'text-variable-anchor-offset': ['left', [0.7, 0], 'left', [1.6, 1], 'bottom', [0, -2.4], 'left', [5.5, 0], 'left', [5.5, 1.4], 'top', [0, 2], 'left', [6.8, 0.4], 'left', [11.8, 0], 'left', [10.8, 2]] },
         paint: { ...HALO, 'text-color': '#e3c2ff', 'text-halo-width': 2.2 } },
       { id: 'area-name', type: 'symbol', source: 'areas', filter: ['all', ['has', 'sky'], ['==', ['get', 'diy'], 0]], maxzoom: 10,
         layout: { 'text-field': ['format', ['get', 'name'], {}, ['match', ['get', 'sky'], '', '', 'Sun/Cloud', '\nSun', ['concat', '\n', ['get', 'sky']]],

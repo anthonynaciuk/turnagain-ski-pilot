@@ -249,7 +249,7 @@ function arrive() {
 }
 
 // ---- official forecast zones, colored by danger, while zoomed out ----
-let outlines = null;
+let outlines = null, asked = false;
 const CENTERS = new Set(REGIONS.map((r) => r.center));
 $('zone-legend').append(el('b', 'Danger'), el('div', Av.COLORS.slice(1).map((c, i) => { const e = el('i'); e.style.background = c; if (i === 4) e.style.outline = '1px solid #fff'; return e; })), (() => { const e = el('i'); e.style.background = Av.COLORS[0]; return e; })(), 'none');
 function paintZones() {
@@ -264,7 +264,7 @@ function paintZones() {
 /** Outlines and overall ratings come in one file. The full forecasts add the next-day outlook and levels given in words. */
 async function loadOutlines() {
   const { fc, sample } = await Av.loadZones();
-  if (sample) return; // never color the map from made-up ratings
+  if (sample) { asked = false; return; } // never color the map from made-up ratings; try again on the next move
   outlines = fc.features.filter((f) => f.geometry && CENTERS.has(f.properties.center_id)).map((f) => ({ f, zone: Av.readZone(f) }));
   if (!outlines.length) { outlines = null; return; }
   await loaded;
@@ -274,7 +274,6 @@ async function loadOutlines() {
   }));
   paintZones();
 }
-let asked = false;
 function showZones() {
   if (regional() && !asked) { asked = true; loadOutlines().catch((e) => { asked = false; console.warn('Forecast zones:', e); }); }
   paintZones();
