@@ -1,5 +1,7 @@
 // DIY areas: a personal danger estimate within 15 miles of six weather stations that no avalanche center covers.
 // Off until switched on, on this phone only. Station readings come from the NRCS snow survey, the model from Open-Meteo.
+import { contains } from './avalanche.js';
+import { latToY, yToLat } from './terrain.js';
 import { DAY, HOUR, WARMUP, estimate } from './diy-rules.js';
 
 export const MILES = 15;
@@ -21,9 +23,11 @@ export function turn(v) { on = v; try { localStorage.setItem(KEY, v ? '1' : '0')
 const miles = ([x, y], lon, lat) => Math.hypot((x - lon) * Math.cos((y * Math.PI) / 180), y - lat) * 69.05;
 /** The DIY area a point is in (the nearest station within 15 miles), or undefined. Always undefined when switched off. */
 export const diyAt = (lon, lat) => (on ? DIY.filter((a) => miles(a.at, lon, lat) <= MILES).sort((a, b) => miles(a.at, lon, lat) - miles(b.at, lon, lat))[0] : undefined);
-export const circles = () => ({ type: 'FeatureCollection', features: DIY.flatMap((a) => {
+const GRAY = '#8A97A4', PALE = '#dfe6ec';
+/** Rings and station dots. `colorOf(id)` gives {color, line}; without it everything is gray. */
+export const circles = (colorOf = () => ({ color: GRAY, line: PALE })) => ({ type: 'FeatureCollection', features: DIY.flatMap((a) => {
   const [x, y] = a.at, r = MILES / 69.05, ring = Array.from({ length: 73 }, (_, i) => { const t = (i * Math.PI) / 36; return [x + (r * Math.sin(t)) / Math.cos((y * Math.PI) / 180), y + r * Math.cos(t)]; });
-  return [{ type: 'Feature', properties: { ring: 1 }, geometry: { type: 'LineString', coordinates: ring } }, { type: 'Feature', properties: { label: `${a.name} station\n${a.feet.toLocaleString()}′` }, geometry: { type: 'Point', coordinates: a.at } }];
+  return [{ type: 'Feature', properties: { ring: 1, id: a.id, ...colorOf(a.id) }, geometry: { type: 'LineString', coordinates: ring } }, { type: 'Feature', properties: { id: a.id, ...colorOf(a.id), label: `${a.name} station\n${a.feet.toLocaleString()}′` }, geometry: { type: 'Point', coordinates: a.at } }];
 }) });
 
 const ymd = (t) => new Date(t).toISOString().slice(0, 10);
@@ -76,4 +80,27 @@ export function loadDiy() {
     });
   }
   return job;
+}
+
+// The light fill is a small picture: each pixel belongs to its nearest station, and official zones are left out.
+const PX = 640, R = (MILES + 0.5) / 69.05, xs = DIY.map((a) => a.at[0]), ys = DIY.map((a) => a.at[1]);
+const box = [Math.min(...xs) - R * 2.1, Math.min(...ys) - R, Math.max(...xs) + R * 2.1, Math.max(...ys) + R], top = latToY(box[3], 0), low = latToY(box[1], 0);
+export const fillCorners = [[box[0], box[3]], [box[2], box[3]], [box[2], box[1]], [box[0], box[1]]];
+export const fillCanvas = typeof document === 'undefined' ? null : Object.assign(document.createElement('canvas'), { width: PX, height: PX });
+/** Which station each pixel belongs to: its place in the list plus one, 0 for none. */
+export function owners(zones, n = PX) {
+  const out = new Uint8Array(n * n);
+  for (let y = 0, i = 0; y < n; y++) {
+    const lat = yToLat(top + ((y + 0.5) / n) * (low - top), 0);
+    for (let x = 0; x < n; x++, i++) {
+      const lon = box[0] + ((x + 0.5) / n) * (box[2] - box[0]), a = diyAt(lon, lat);
+      if (a && !zones.some((z) => contains(z.geometry, [lon, lat]))) out[i] = DIY.indexOf(a) + 1;
+    }
+  }
+  return out;
+}
+export function drawFill(own, colorOf) {
+  const ctx = fillCanvas.getContext('2d'), img = ctx.createImageData(PX, PX), c = DIY.map((a) => [1, 3, 5].map((k) => parseInt(colorOf(a.id).color.slice(k, k + 2), 16)));
+  for (let i = 0; i < own.length; i++) if (own[i]) img.data.set([...c[own[i] - 1], 255], i * 4);
+  ctx.putImageData(img, 0, 0);
 }

@@ -330,7 +330,15 @@ const scenarios = {
   },
   async diy() { // real station readings and real zone outlines; the weather model is made up
     const p = await open({ liveDanger: true, diy: true });
-    await p.click('[data-wx=cloud]'); await settle(p); await shot(p, 'diy-all');
+    await p.click('[data-wx=cloud]');
+    const colors = () => p.evaluate(() => Object.fromEntries(window.__map.querySourceFeatures('diy').filter((f) => f.properties.label).map((f) => [f.properties.id.slice(4), f.properties.level])));
+    await p.waitForFunction(() => window.__map.querySourceFeatures('diy').some((f) => f.properties.level > 0), null, { timeout: 30000 });
+    await settle(p); await p.waitForTimeout(1500); await shot(p, 'diy-all');
+    console.log('DIY levels now', JSON.stringify(await colors()));
+    assert.equal(await p.evaluate(() => new Set(window.__map.queryRenderedFeatures({ layers: ['diy-dot'] }).map((f) => f.properties.id)).size), 6, 'six station dots, zoomed out');
+    await p.click('[data-wx=snow]'); await settle(p); await shot(p, 'diy-snow');
+    await p.evaluate(() => window.__map.jumpTo({ center: [-149.3, 60.4], zoom: 8 })); await settle(p); await shot(p, 'diy-8');
+    await p.click('[data-wx=snow]');
     for (const [id, a, b] of [['moraine', [-149.03, 61.39], [-149.0, 61.41]], ['snowbird', [-149.2, 61.875], [-149.17, 61.885]], ['esther', [-148.11, 60.80], [-148.09, 60.82]],
       ['cooper', [-149.75, 60.40], [-149.78, 60.415]], ['exit', [-149.66, 60.19], [-149.69, 60.2]], ['nuka', [-150.68, 59.71], [-150.65, 59.72]]]) {
       await p.selectOption('#region', `diy-${id}`);
@@ -392,6 +400,6 @@ const scenarios = {
 };
 const names = only.length ? only : Object.keys(scenarios);
 const results = [], queue = [...names.entries()]; // five at a time: more starve each other and time out
-await Promise.all(Array.from({ length: 5 }, async () => { for (let j; (j = queue.shift());) [results[j[0]]] = await Promise.allSettled([(async () => { const p = await scenarios[j[1]](); assert.deepEqual(p.errors, []); await p.close(); })()]); }));
+await Promise.all(Array.from({ length: +(process.env.JOBS ?? 5) }, async () => { for (let j; (j = queue.shift());) [results[j[0]]] = await Promise.allSettled([(async () => { const p = await scenarios[j[1]](); assert.deepEqual(p.errors, []); await p.close(); })()]); }));
 results.forEach((r, i) => { if (process.env.V && r.reason) console.log(r.reason.stack); console.log(`${names[i]}: ${r.status === 'fulfilled' ? 'ok' : `FAILED ${r.reason?.message?.slice(0, 600)}`}`); if (r.reason) process.exitCode = 1; });
 await browser.close();

@@ -39,7 +39,7 @@ const contourUrl = dem.contourProtocolUrl({
 const map = new maplibregl.Map({
   container: 'map', bounds: first.view, maxBounds: MAP_BOUNDS, minZoom: 5.3, maxZoom: 17,
   dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
-  style: buildStyle({ bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: skyCorners, skyCanvas, skyCorners, areas: areasWith(), empty, diy: Diy.isOn() ? Diy.circles() : empty })
+  style: buildStyle({ bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: skyCorners, skyCanvas, skyCorners, areas: areasWith(), empty, diy: Diy.isOn() ? Diy.circles() : empty, diyCanvas: Diy.fillCanvas, diyCorners: Diy.fillCorners })
 });
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
@@ -217,14 +217,14 @@ async function startWeather() {
   $('days').replaceChildren();
   for (let i = g.first; last - i >= 12; i += 24) { // the feed starts at Alaska midnight
     const s = el('span', i > g.first ? new Date(g.times[i] + 12 * 36e5).toLocaleDateString('en-US', { timeZone: Wx.TZ, weekday: 'short', day: 'numeric' }) : 'Today');
-    s.onclick = () => { slider.value = i > g.first ? Math.min(last, i + 12) : Math.max(g.first, g.times.findLastIndex((t) => t <= Date.now())); showWeather(); showFlags(); paintZones(); }; // noon that day
+    s.onclick = () => { slider.value = i > g.first ? Math.min(last, i + 12) : Math.max(g.first, g.times.findLastIndex((t) => t <= Date.now())); showWeather(); showFlags(); paintZones(); paintOwn(); }; // noon that day
     s.style.left = along((i - g.first) / (last - g.first));
     $('days').append(s);
   }
   showWeather();
   showFlags();
 }
-$('hour').addEventListener('input', () => { showWeather(); showFlags(); paintZones(); if (danger?.diy) showDanger(); });
+$('hour').addEventListener('input', () => { showWeather(); showFlags(); paintZones(); paintOwn(); if (danger?.diy) showDanger(); });
 $('b-diy').onclick = () => Sheets.diyAbout();
 for (const b of document.querySelectorAll('[data-wx]')) b.onclick = () => {
   if (b.dataset.wx === 'cloud' && !regional()) { kind = 'cloud'; goRegional(); }
@@ -271,7 +271,7 @@ const CENTERS = new Set(REGIONS.map((r) => r.center));
 $('zone-legend').append(el('b', 'Danger'), el('div', Av.COLORS.slice(1).map((c, i) => { const e = el('i'); e.style.background = c; if (i === 4) e.style.outline = '1px solid #fff'; return e; })), (() => { const e = el('i'); e.style.background = Av.COLORS[0]; return e; })(), 'none');
 function paintZones() {
   const on = regional() && !!outlines;
-  $('zone-legend').hidden = !on;
+  $('zone-legend').hidden = !on && !(regional() && Diy.isOn());
   if (!on) return;
   map.getSource('zones').setData({ type: 'FeatureCollection', features: outlines.map(({ f, zone, product }) => {
     const n = Av.levelAt(zone, product, picked());
@@ -291,7 +291,29 @@ async function loadOutlines() {
   }));
   paintZones();
 }
+// The DIY areas in the same colors: the highest level on any aspect at the slider's time, gray without a rating.
+let own = null, estimates = null, painted = '';
+async function loadOwn() {
+  const { fc, sample } = await Av.loadZones(), all = await Diy.loadDiy();
+  await loaded;
+  if (!sample) own ??= Diy.owners(fc.features.filter((f) => f.geometry));
+  estimates = sample ? null : all; // without the real outlines there is no DIY rating anywhere
+  paintOwn();
+}
+function paintOwn() {
+  if (!Diy.isOn() || !own) return;
+  const level = new Map(Diy.DIY.map((a) => { const h = estimates?.get(a.id)?.at(picked()); return [a.id, h ? h.sunny : 0]; })), key = [...level.values()].join();
+  if (key === painted) return;
+  painted = key;
+  const colorOf = (id) => { const n = level.get(id); return { level: n, color: Av.COLORS[n], line: n === 5 ? '#fff' : n ? Av.COLORS[n] : '#dfe6ec' }; };
+  map.getSource('diy').setData(Diy.circles(colorOf));
+  Diy.drawFill(own, colorOf);
+  map.setLayoutProperty('diy-fill', 'visibility', 'visible');
+  const src = map.getSource('diy-fill');
+  src.play(); src.pause();
+}
 function showZones() {
+  if (Diy.isOn()) loadOwn().catch((e) => console.warn('DIY areas:', e));
   if (regional() && !asked) { asked = true; loadOutlines().catch((e) => { asked = false; console.warn('Forecast zones:', e); }); }
   paintZones();
 }

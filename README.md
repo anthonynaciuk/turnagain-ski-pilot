@@ -47,7 +47,7 @@ Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where th
 
 ## DIY areas
 
-**A personal rule of thumb, not an avalanche forecast.** It counts new snow, wind and warmth. It knows nothing about buried weak layers. Turn it on under *DIY areas* at the bottom of the map; the choice stays on that phone.
+**A personal rule of thumb, not an avalanche forecast.** It counts new snow, wind and warmth. It knows nothing about buried weak layers. Turn it on under *DIY areas* at the bottom of the map; the choice stays on that phone. Each station then has a dot, a **dashed** ring and a light fill in the same danger colors as the official zones, following the slider: the highest level on any aspect, gray without a rating. Where a ring overlaps an official zone, only the zone's color shows.
 
 | Station | Height | Wind sensor | To the nearest official zone |
 |---|---|---|---|

@@ -23,7 +23,7 @@ const text = (id, source, filter, size, paint = HALO, layout = {}, more = {}) =>
 const lineName = (id, source, filter, minzoom, paint) => text(id, source, filter, zoom(12, 10.5, 15, 13), paint,
   { 'text-field': ['get', 'name'], 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-letter-spacing': 0.04 }, { minzoom });
 
-export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, skyCanvas, skyCorners, areas, empty, diy }) {
+export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, skyCanvas, skyCorners, areas, empty, diy, diyCanvas, diyCorners }) {
   return {
     version: 8,
     sources: {
@@ -36,6 +36,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       wind: { type: 'geojson', data: empty },
       areas: { type: 'geojson', data: areas },
       diy: { type: 'geojson', data: diy },
+      'diy-fill': { type: 'canvas', canvas: diyCanvas, coordinates: diyCorners, animate: false },
       zones: { type: 'geojson', data: empty },
       flags: { type: 'geojson', data: empty },
       over: { type: 'geojson', data: empty },
@@ -69,6 +70,10 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       { id: 'weather', type: 'raster', source: 'weather', paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(REGIONAL, 1, 11, 0.45) } } /* lighter up close: heavy snow and the steepest slopes are both purple */,
       { id: 'sky', type: 'raster', source: 'sky', maxzoom: REGIONAL, layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(REGIONAL - 0.6, 1, REGIONAL, 0) } },
       { id: 'over-coast', type: 'line', source: 'over', maxzoom: REGIONAL, filter: kind('coast'), paint: { 'line-color': '#0b1016', 'line-width': 1.1, 'line-opacity': 0.75 } }, // stays readable on cloud
+      // Personal DIY areas: the same danger colors, but always dashed, named DIY and under the official zones.
+      { id: 'diy-fill', type: 'raster', source: 'diy-fill', maxzoom: 10, layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(8, 0.34, 10, 0) } },
+      { id: 'diy-case', type: 'line', source: 'diy', filter: ['has', 'ring'], paint: { 'line-color': '#0b1016', 'line-width': 3.4, 'line-opacity': 0.6 } },
+      { id: 'diy-ring', type: 'line', source: 'diy', filter: ['has', 'ring'], paint: { 'line-color': ['get', 'line'], 'line-width': 1.7, 'line-dasharray': [4, 3] } },
       // Official forecast zones, colored by the day's danger, for when you are zoomed out. Gone before slope shading starts.
       { id: 'zone-fill', type: 'fill', source: 'zones', maxzoom: 10, paint: { 'fill-color': ['get', 'color'], 'fill-opacity': zoom(8, 0.34, 10, 0) } },
       { id: 'zone-case', type: 'line', source: 'zones', maxzoom: 10, layout: round, paint: { 'line-color': '#0b1016', 'line-width': 3, 'line-opacity': zoom(9.2, 0.6, 10, 0) } },
@@ -108,9 +113,6 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       text('pass-name', 'places', kind('pass'), 13, HALO, {}, { minzoom: DETAIL }),
       { id: 'city', type: 'symbol', source: 'areas', filter: ['has', 'town'], maxzoom: 10,
         layout: { 'text-field': ['get', 'town'], 'text-font': FONT, 'text-size': 12, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.4, 'text-padding': 1 }, paint: { ...HALO, 'text-halo-width': 2 } },
-      // Personal DIY areas look like nothing official: violet, dashed, and always named DIY.
-      { id: 'diy-ring', type: 'line', source: 'diy', filter: ['has', 'ring'], paint: { 'line-color': '#d9a6ff', 'line-width': 1.4, 'line-opacity': 0.85, 'line-dasharray': [4, 3] } },
-      { id: 'diy-dot', type: 'circle', source: 'diy', filter: ['has', 'label'], paint: { 'circle-radius': 4, 'circle-color': '#d9a6ff', 'circle-stroke-color': '#0b1016', 'circle-stroke-width': 2 } },
       text('diy-station', 'diy', ['has', 'label'], 11.5, { ...HALO, 'text-color': '#e3c2ff' }, { 'text-anchor': 'top', 'text-offset': [0, 0.6] }, { minzoom: 10 }),
       { id: 'diy-name', type: 'symbol', source: 'areas', filter: ['==', ['get', 'diy'], 1], maxzoom: 9.5,
         layout: { 'text-field': ['concat', ['get', 'name'], ['case', ['==', ['get', 'sky'], ''], '', ['concat', '\n', ['get', 'sky']]]], 'text-font': FONT, 'text-size': 11.5, 'text-line-height': 1.1, 'text-padding': 2,
@@ -125,6 +127,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
         // names sit beside their zones, so that the danger colors show when you are zoomed far out
         'text-justify': 'auto', 'text-anchor': ['match', ['get', 'id'], ['turnagain', 'summit', 'seward'], 'left', 'bottom'],
         'text-offset': ['match', ['get', 'id'], 'turnagain', ['literal', [2.4, -0.2]], 'summit', ['literal', [2, 0.9]], 'seward', ['literal', [1.8, 1.3]], 'front', ['literal', [0, -1.3]], 'hatcher', ['literal', [0, -0.7]], ['literal', [0, -1.2]]], 'text-ignore-placement': false, 'text-padding': 6 }, paint: { ...HALO, 'text-color': '#8fd3ff', 'text-halo-width': 2.4 } },
+      { id: 'diy-dot', type: 'circle', source: 'diy', filter: ['has', 'label'], paint: { 'circle-radius': zoom(6, 5, 11, 7), 'circle-color': ['get', 'color'], 'circle-stroke-color': ['case', ['==', ['get', 'color'], '#231F20'], '#fff', '#0b1016'], 'circle-stroke-width': 2 } },
       text('peak-name', 'places', kind('peak'), zoom(11, 11, 14, 13), HALO, { 'icon-image': 'peak', 'text-anchor': 'top', 'text-offset': [0, 0.5] }, { minzoom: DETAIL })
     ]
   };

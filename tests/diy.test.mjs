@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { estimate, levelFrom, replay, rise, solar, steady, HOUR } from '../js/diy-rules.js';
-import { DIY, build, diyAt, turn } from '../js/diy.js';
+import { DIY, build, diyAt, owners, turn } from '../js/diy.js';
 import { cellsIn, detailed } from '../js/regions.js';
 
 test('the owner’s table: wind by new snow', () => {
@@ -61,6 +61,10 @@ test('circles: only when switched on, nearest station wins, and every circle has
   for (const { at: [x, y] } of DIY) for (let t = 0; t < 360; t += 5) for (const r of [5, 10, 14.95]) {
     const d = r / 69.05, k = (t * Math.PI) / 180; assert.ok(detailed(x + (d * Math.sin(k)) / Math.cos((y * Math.PI) / 180), y + d * Math.cos(k)), `${x} ${y} ${t}`);
   }
+  // the fill: every station has pixels, and an official zone laid over one takes them away
+  const [x, y] = DIY[0].at, over = { geometry: { type: 'Polygon', coordinates: [[[x - 1, y - 0.4], [x + 1, y - 0.4], [x + 1, y + 0.4], [x - 1, y + 0.4], [x - 1, y - 0.4]]] } };
+  assert.equal(new Set(owners([], 120)).size, 7);
+  assert.ok(!owners([over], 120).includes(1));
   turn(false);
   assert.equal(cellsIn([-152, 59, -144, 63]).length, 166);
 });
