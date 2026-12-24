@@ -10,10 +10,10 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from PIL import Image
 from rasterio.transform import from_origin
 from rasterio.warp import Resampling, reproject
-from area import X0 as CX0, X1 as CX1, Y0 as CY0, Y1 as CY1
+from area import CELLS, X0 as CX0, X1 as CX1, Y0 as CY0, Y1 as CY1
 S, REPO = sys.argv[1:3]; OUT = f'{REPO}/data/dem'; O = 20037508.342789244; K = 256
 X0, Y0, NX, NY = CX0 * 8, CY0 * 8, (CX1 - CX0 + 1) * 8, (CY1 - CY0 + 1) * 8; SH = (NY * K, NX * K)
-SHEETS = [f'n{a}w{b}' for a in (61, 62, 63) for b in range(151, 145, -1)]
+SHEETS = [f'n{a}w{b}' for a in (60, 61, 62, 63) for b in range(152, 145, -1)]
 res = lambda z: 2 * O / 2 ** z / 256
 colpx = lambda lon, z: (lon + 180) / 360 * 2 ** z * K
 rowpx = lambda lat, z: (0.5 - math.log((1 + math.sin(math.radians(lat))) / (1 - math.sin(math.radians(lat)))) / (4 * math.pi)) * 2 ** z * K
@@ -47,10 +47,10 @@ def steep(a, c):
 def ground(r): return res(13) * math.cos(math.atan(math.sinh(math.pi * (1 - 2 * (Y0 + r + .5) / 8192))))
 def big(n, mode='r'): return np.lib.format.open_memmap(f'{S}/{n}.npy', mode)
 
-def read_row(r):
-    m = big('H', 'r+')
+def read_cell(b):
+    m = big('H', 'r+'); jobs = [(b[0] + i, b[1] + j) for i in range(8) for j in range(8)]
     with ThreadPoolExecutor(16) as ex:
-        for c, a in enumerate(ex.map(lambda c: aws(13, X0 + c, Y0 + r), range(NX))): m[r * K:r * K + K, c * K:c * K + K] = a
+        for (r, c), a in zip(jobs, ex.map(lambda q: aws(13, X0 + q[1], Y0 + q[0]), jobs)): m[r * K:r * K + K, c * K:c * K + K] = a
 def usgs_block(b):
     r, c = b; h, w = min(8, NY - r), min(8, NX - c)
     big('U', 'r+')[r * K:(r + h) * K, c * K:(c + w) * K] = usgs(13, (X0 + c) * K, (Y0 + r) * K, w * K, h * K)
@@ -94,16 +94,16 @@ def fix(job):
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True); os.makedirs(f'{S}/aws', exist_ok=True); t = time.time()
-    fresh = not all(os.path.exists(f'{S}/{n}.npy') for n in 'HU')
-    for n in 'HU' if fresh else '': np.lib.format.open_memmap(f'{S}/{n}.npy', 'w+', 'f4', SH)[:] = np.nan
+    for n in 'HU' if not all(os.path.exists(f'{S}/{n}.npy') for n in 'HU') else '': np.lib.format.open_memmap(f'{S}/{n}.npy', 'w+', 'f4', SH)[:] = np.nan
+    have = big('H'); todo = [((y - CY0) * 8, (x - CX0) * 8) for x, y in CELLS]; todo = [(r, c) for r, c in todo if np.isnan(have[r * K, c * K])]
     with ProcessPoolExecutor(4) as p:
-        if fresh: list(p.map(read_row, range(NY)));
+        list(p.map(read_cell, todo))
         print('AWS read', round(time.time() - t), 's', flush=True)
-        if fresh: list(p.map(usgs_block, [(r, c) for r in range(0, NY, 8) for c in range(0, NX, 8)]))
+        list(p.map(usgs_block, todo))
         print('USGS read', round(time.time() - t), 's', flush=True)
         old, new, jump, hole = map(np.array, zip(*p.map(compare, range(NY)))); fine = old - new > .03; bad = fine | (jump > 4) | (hole > .01)
         done = list(p.map(fix, [(r, c, bad, fine[r, c]) for r, c in zip(*np.where(bad))]))
-    print(len(done), f'({int(fine.sum())} at every zoom)', 'of', NX * NY, 'tiles replaced; >=50 deg in them %.1f%% -> %.1f%%' % tuple(100 * np.mean([d[i] for d in done]) for i in (2, 3)))
+    print(len(done), f'({int(fine.sum())} at every zoom)', 'of', len(CELLS) * 64, 'tiles replaced; >=50 deg in them %.1f%% -> %.1f%%' % tuple(100 * np.mean([d[i] for d in done]) for i in (2, 3)))
     keys = [f'13/{x}/{y}' for (x, y), *_ in done] + [f'14/{x*2+i}/{y*2+j}' for (x, y), *_, fine in done if fine for i in (0, 1) for j in (0, 1)]
     level = {d[0]: d[1] for d in done if d[4]}             # below z13: average the corrected ground into the tiles above it
     for z in range(12, 7, -1):

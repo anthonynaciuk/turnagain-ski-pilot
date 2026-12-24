@@ -1,13 +1,21 @@
 // One continuous test area, from Seward (south) and Hatcher Pass (northwest) to Thompson Pass (east).
 // Trails, names, trees and snow and wind cover all of it. Ground data comes in zoom-10 map tiles ("cells"),
 // loaded as you move. Keep CELLS in step with tools/data/area.py.
-export const CELLS = { x0: 86, x1: 98, y0: 286, y1: 296 };
+const BLOCK = { x0: 86, x1: 98, y0: 286, y1: 296 };
+/** Cells beyond the block that reach within 15 miles of a DIY-area station. */
+const EXTRA = '86,285 87,285 88,285 84,294 84,295 85,293 85,294 85,295 85,296 85,297 86,297 87,297 82,297 82,298 82,299 82,300 83,297 83,298 83,299 83,300 84,298 84,299 84,300';
+export const CELLS = new Set(EXTRA.split(' '));
+for (let x = BLOCK.x0; x <= BLOCK.x1; x++) for (let y = BLOCK.y0; y <= BLOCK.y1; y++) CELLS.add(`${x},${y}`);
 const lon = (x) => (x / 1024) * 360 - 180, lat = (y) => (Math.atan(Math.sinh(Math.PI * (1 - y / 512))) * 180) / Math.PI;
-export const AREA = [lon(CELLS.x0), lat(CELLS.y1 + 1), lon(CELLS.x1 + 1), lat(CELLS.y0)];
+/** The box with the finer weather grid. */
+export const AREA = [lon(84), lat(298), lon(99), lat(285)];
+const col = (v) => Math.floor(((v + 180) / 360) * 1024), row = (v) => { const q = Math.sin((v * Math.PI) / 180); return Math.floor((0.5 - Math.log((1 + q) / (1 - q)) / (4 * Math.PI)) * 1024); };
+/** Is there trail, tree and checked elevation data here? */
+export const detailed = (x, y) => CELLS.has(`${col(x)},${row(y)}`);
 /** Cells touching a box, as [x, y]. */
 export function cellsIn([w, s, e, n]) {
-  const col = (v) => Math.floor(((v + 180) / 360) * 1024), row = (v) => { const q = Math.sin((v * Math.PI) / 180); return Math.floor((0.5 - Math.log((1 + q) / (1 - q)) / (4 * Math.PI)) * 1024); }, out = [];
-  for (let x = Math.max(CELLS.x0, col(w)); x <= Math.min(CELLS.x1, col(e)); x++) for (let y = Math.max(CELLS.y0, row(n)); y <= Math.min(CELLS.y1, row(s)); y++) out.push([x, y]);
+  const out = [];
+  for (let x = col(w); x <= col(e); x++) for (let y = row(n); y <= row(s); y++) if (CELLS.has(`${x},${y}`)) out.push([x, y]);
   return out;
 }
 

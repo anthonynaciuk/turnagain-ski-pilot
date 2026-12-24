@@ -6,8 +6,9 @@ import pickle, json, sys, csv, os, shutil, collections, mercantile
 from shapely import from_wkb, make_valid, STRtree
 from shapely.ops import unary_union
 from shapely.geometry import box, mapping, MultiPolygon, Point, Polygon
-from area import BOX, CELLS
-S, R = sys.argv[1:3]; FT = 3.28084; B = box(*BOX); OUT = f'{R}/data/ground'
+from shapely import prepare
+from area import CELLS, SHAPE
+S, R = sys.argv[1:3]; FT = 3.28084; B = SHAPE; prepare(B); OUT = f'{R}/data/ground'
 shutil.rmtree(OUT, ignore_errors=True); os.makedirs(OUT)
 def load(t):
     for r in pickle.load(open(f'{S}/{t}.pkl', 'rb')):

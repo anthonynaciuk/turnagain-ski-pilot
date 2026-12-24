@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { estimate, levelFrom, replay, rise, solar, steady, HOUR } from '../js/diy-rules.js';
+import { DIY, build, diyAt, turn } from '../js/diy.js';
+import { cellsIn, detailed } from '../js/regions.js';
+
+test('the owner’s table: wind by new snow', () => {
+  const cold = (w) => [3, 6, 10, 16].map((s) => levelFrom(w, s, 20));
+  assert.deepEqual(cold(24), [1, 2, 3, 4]);
+  assert.deepEqual(cold(25), [2, 2, 3, 4]);
+  assert.deepEqual(cold(35), [2, 3, 3, 4]);
+  assert.deepEqual(cold(50), [2, 3, 3, 4]);
+});
+test('warmth: nothing below freezing, wind and snow together from 0 °C, everything from 3 °C', () => {
+  assert.equal(levelFrom(36, 7, 31.9), 3);
+  assert.equal(levelFrom(36, 7, 32), 4);
+  assert.equal(levelFrom(36, 5, 33), 2); // needs both
+  assert.equal(levelFrom(10, 0, 37.5), 2);
+  assert.equal(levelFrom(10, 20, 38), 5);
+});
+test('a level holds, then drops one step per quiet 24 hours', () => {
+  const raw = [...Array(24).fill(4), ...Array(80).fill(1)], out = replay(raw);
+  assert.equal(out[23], 4);
+  assert.deepEqual([out[24], out[47], out[48], out[71], out[72], out[103]], [3, 3, 2, 2, 1, 1]);
+  assert.equal(replay([4, 1, 1, 3, 1])[3], 3);
+});
+test('snow depth: spikes are dropped and settling does not hide new snow', () => {
+  assert.deepEqual(steady([10, 10, 60, 10, 10]), [10, 10, 10, 10, 10]);
+  assert.equal(rise([20, 18, 24, 22, null, 23]), 6);
+});
+test('spring sun: only from March 1 to October 1, only on days that reach freezing', () => {
+  const at = (s) => Date.parse(`${s}T20:00:00Z`);
+  assert.deepEqual(['2027-02-28', '2027-03-01', '2027-10-01', '2027-10-02'].map((d) => solar(at(d), 33)), [false, true, true, false]);
+  assert.equal(solar(at('2027-04-01'), 31), false);
+});
+const now = Date.parse('2026-12-24T18:00:00Z'), t0 = Date.parse('2026-12-16T09:00:00Z'), n = 24 * 14, a = DIY[0];
+const model = (o = {}) => DIY.map(() => ({ hourly: { time: Array.from({ length: n }, (_, i) => (t0 + i * HOUR) / 1000), ...Object.fromEntries(Object.entries({ temperature_2m: 15, precipitation: 0, snowfall: 0, wind_speed_10m: 5, wind_gusts_10m: 12, wind_speed_850hPa: 10, ...o }).map(([k, v]) => [k, Array(n).fill(v)])) } }));
+const readings = (until, f = () => 30) => { const values = []; for (let t = t0; t <= until; t += HOUR) values.push({ date: new Date(t - 9 * HOUR).toISOString().slice(0, 16).replace('T', ' '), value: f(t) }); return [{ stationTriplet: a.station, data: [{ stationElement: { elementCode: 'SNWD' }, values }] }]; };
+test('no rating at all when the station is stale, silent or unreachable, or the model is missing', () => {
+  assert.equal(build(a, readings(now), model(), now).at(now).level, 1);
+  assert.equal(build(a, readings(now - 7 * HOUR), model(), now).at(now), null);
+  assert.equal(build(a, readings(now, () => null), model(), now).at(now), null);
+  assert.equal(build(a, undefined, model(), now).at(now), null);
+  assert.equal(build(a, readings(now), { error: true }, now).at(now), null);
+});
+test('the higher of station and model counts, and both are kept', () => {
+  const h = build(a, readings(now, (t) => 30 + (t > now - 12 * HOUR ? 11 : 0)), model({ wind_speed_850hPa: 40 }), now).at(now);
+  assert.equal(h.snow.station, 11); assert.equal(h.snow.model, 0); assert.equal(h.wind.station, null); assert.equal(h.wind.used, 40);
+  assert.equal(h.level, 3);
+});
+test('snow already on the ground is not counted twice in the forecast hours', () => {
+  const e = build(a, readings(now, (t) => 30 + (t > now - 6 * HOUR ? 8 : 0)), model(), now);
+  assert.equal(e.at(now + 6 * HOUR).snow.used, 8);
+  assert.equal(e.at(now + 40 * HOUR).snow.used, 0);
+});
+test('circles: only when switched on, nearest station wins, and every circle has full ground data', () => {
+  assert.equal(diyAt(...a.at), undefined);
+  turn(true);
+  for (const d of DIY) assert.equal(diyAt(...d.at), d);
+  assert.equal(diyAt(-149.19, 60.73), undefined);
+  for (const { at: [x, y] } of DIY) for (let t = 0; t < 360; t += 5) for (const r of [5, 10, 14.95]) {
+    const d = r / 69.05, k = (t * Math.PI) / 180; assert.ok(detailed(x + (d * Math.sin(k)) / Math.cos((y * Math.PI) / 180), y + d * Math.cos(k)), `${x} ${y} ${t}`);
+  }
+  turn(false);
+  assert.equal(cellsIn([-152, 59, -144, 63]).length, 166);
+});

@@ -23,7 +23,7 @@ const text = (id, source, filter, size, paint = HALO, layout = {}, more = {}) =>
 const lineName = (id, source, filter, minzoom, paint) => text(id, source, filter, zoom(12, 10.5, 15, 13), paint,
   { 'text-field': ['get', 'name'], 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-letter-spacing': 0.04 }, { minzoom });
 
-export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, skyCanvas, skyCorners, areas, empty }) {
+export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, skyCanvas, skyCorners, areas, empty, diy }) {
   return {
     version: 8,
     sources: {
@@ -35,6 +35,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       sky: { type: 'canvas', canvas: skyCanvas, coordinates: skyCorners, animate: false },
       wind: { type: 'geojson', data: empty },
       areas: { type: 'geojson', data: areas },
+      diy: { type: 'geojson', data: diy },
       flags: { type: 'geojson', data: empty },
       over: { type: 'geojson', data: empty },
       water: { type: 'geojson', data: empty, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Overture Maps' },
@@ -68,9 +69,9 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       { id: 'sky', type: 'raster', source: 'sky', maxzoom: REGIONAL, layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(REGIONAL - 0.6, 1, REGIONAL, 0) } },
       { id: 'over-coast', type: 'line', source: 'over', maxzoom: REGIONAL, filter: kind('coast'), paint: { 'line-color': '#0b1016', 'line-width': 0.9, 'line-opacity': 0.55 } }, // stays readable on cloud
       { id: 'slope', type: 'raster', source: 'slope', paint: { 'raster-opacity': 0.5, 'raster-resampling': 'nearest', 'raster-fade-duration': 0 } },
-      { id: 'contour', type: 'line', source: 'contours', 'source-layer': 'contours', filter: ['==', ['get', 'level'], 0],
+      { id: 'contour', type: 'line', source: 'contours', 'source-layer': 'contours', filter: ['all', ['==', ['get', 'level'], 0], ['>', ['get', 'ele'], 0]],
         paint: { 'line-color': '#e6ebf0', 'line-width': 0.6, 'line-opacity': zoom(11, 0.24, 13, 0.36, 15, 0.45) } },
-      { id: 'contour-index', type: 'line', source: 'contours', 'source-layer': 'contours', filter: ['>', ['get', 'level'], 0],
+      { id: 'contour-index', type: 'line', source: 'contours', 'source-layer': 'contours', filter: ['all', ['>', ['get', 'level'], 0], ['>', ['get', 'ele'], 0]],
         paint: { 'line-color': '#f2f5f8', 'line-width': zoom(11, 0.7, 14, 1.3), 'line-opacity': zoom(11, 0.45, 13, 0.7) } },
       { id: 'creek', type: 'line', source: 'water', minzoom: DETAIL, filter: kind('stream', 'river'), layout: round,
         paint: { 'line-color': '#6fb8e0', 'line-width': zoom(11, ['match', ['get', 'kind'], 'river', 1.2, 0.6], 15, ['match', ['get', 'kind'], 'river', 3, 1.8]) } },
@@ -85,7 +86,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       { id: 'route-case', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#0b1016', 'line-width': 9 } },
       { id: 'route-edge', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#fff', 'line-width': 6.5 } },
       { id: 'route', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#ff1f14', 'line-width': 4.5 } },
-      { ...text('contour-name', 'contours', ['>', ['get', 'level'], 0], 10, { ...HALO, 'text-color': '#dfe5ea', 'text-halo-width': 1.4 },
+      { ...text('contour-name', 'contours', ['all', ['>', ['get', 'level'], 0], ['>', ['get', 'ele'], 0]], 10, { ...HALO, 'text-color': '#dfe5ea', 'text-halo-width': 1.4 },
         { 'text-field': ['number-format', ['get', 'ele'], {}], 'symbol-placement': 'line', 'symbol-spacing': 260 }, { minzoom: 12.5 }), 'source-layer': 'contours' },
       lineName('creek-name', 'water', kind('stream', 'river'), 11.5, WATER),
       text('lake-name', 'water', kind('water'), 11, WATER, { 'text-field': ['get', 'name'] }, { minzoom: 12 }),
@@ -102,7 +103,16 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       text('pass-name', 'places', kind('pass'), 13, HALO, {}, { minzoom: DETAIL }),
       { id: 'city', type: 'symbol', source: 'areas', filter: ['has', 'town'], maxzoom: 10,
         layout: { 'text-field': ['get', 'town'], 'text-font': FONT, 'text-size': 12, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.4, 'text-padding': 1 }, paint: { ...HALO, 'text-halo-width': 2 } },
-      { id: 'area-name', type: 'symbol', source: 'areas', filter: ['has', 'sky'], maxzoom: 10,
+      // Personal DIY areas look like nothing official: violet, dashed, and always named DIY.
+      { id: 'diy-ring', type: 'line', source: 'diy', filter: ['has', 'ring'], paint: { 'line-color': '#d9a6ff', 'line-width': 1.4, 'line-opacity': 0.85, 'line-dasharray': [4, 3] } },
+      { id: 'diy-dot', type: 'circle', source: 'diy', filter: ['has', 'label'], paint: { 'circle-radius': 4, 'circle-color': '#d9a6ff', 'circle-stroke-color': '#0b1016', 'circle-stroke-width': 2 } },
+      text('diy-station', 'diy', ['has', 'label'], 11.5, { ...HALO, 'text-color': '#e3c2ff' }, { 'text-anchor': 'top', 'text-offset': [0, 0.6] }, { minzoom: 10 }),
+      { id: 'diy-name', type: 'symbol', source: 'areas', filter: ['==', ['get', 'diy'], 1], maxzoom: 9.5,
+        layout: { 'text-field': ['concat', ['get', 'name'], ['case', ['==', ['get', 'sky'], ''], '', ['concat', '\n', ['get', 'sky']]]], 'text-font': FONT, 'text-size': 11.5, 'text-line-height': 1.1, 'text-padding': 2,
+          // beside the dot, else further out past the forecast areas' names; a name that fits nowhere waits until you zoom in
+          'text-variable-anchor-offset': ['left', [0.7, 0], 'left', [1.6, 1], 'bottom', [0, -2.4], 'left', [5.5, 0], 'left', [5.5, 1.4], 'top', [0, 2], 'left', [6.8, 0.4]] },
+        paint: { ...HALO, 'text-color': '#e3c2ff', 'text-halo-width': 2.2 } },
+      { id: 'area-name', type: 'symbol', source: 'areas', filter: ['all', ['has', 'sky'], ['==', ['get', 'diy'], 0]], maxzoom: 10,
         layout: { 'text-field': ['format', ['get', 'name'], {}, ['match', ['get', 'sky'], '', '', 'Sun/Cloud', '\nSun', ['concat', '\n', ['get', 'sky']]],
           { 'font-scale': 1.25, 'text-color': ['match', ['get', 'sky'], ['Clear', 'Sun/Cloud'], '#ffe04a', 'Stormy', '#a9c4ff', '#fff'] },
           ['case', ['==', ['get', 'sky'], 'Sun/Cloud'], '/Cloud', ''], { 'font-scale': 1.25, 'text-color': '#fff' }],

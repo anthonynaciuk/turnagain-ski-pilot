@@ -14,7 +14,8 @@ test('every corrected elevation tile exists, and other tiles still come from AWS
 });
 test('every cell has its ground data and trees', () => {
   let n = 0;
-  for (let x = CELLS.x0; x <= CELLS.x1; x++) for (let y = CELLS.y0; y <= CELLS.y1; y++) {
+  for (const c of CELLS) {
+    const [x, y] = c.split(',');
     const g = json(`data/ground/${x}-${y}.json`);
     n += g.roads.length;
     assert.ok(Array.isArray(g.water) && Array.isArray(g.places) && existsSync(new URL(`data/trees/${x}-${y}.webp`, root)), `${x}-${y}`);

@@ -109,7 +109,9 @@ const heightCache = lru(200, async (x, y) => {
   const ctx = new OffscreenCanvas(TILE, TILE).getContext('2d', { willReadFrequently: true });
   ctx.drawImage(bmp, 0, 0);
   bmp.close();
-  return decodeTerrarium(ctx.getImageData(0, 0, TILE, TILE).data);
+  const out = decodeTerrarium(ctx.getImageData(0, 0, TILE, TILE).data);
+  for (let i = 0; i < out.length; i++) if (out[i] < 0) out[i] = 0; // some tiles hold the seafloor: it is no slope to ski
+  return out;
 });
 const heights = (x, y) => heightCache(`${x}/${y}`, x, y);
 

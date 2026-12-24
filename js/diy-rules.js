@@ -1,0 +1,74 @@
+// Personal danger estimate for ground no avalanche center covers. The owner's own rules, from new snow, wind and
+// warmth only. It knows nothing about buried weak layers. No DOM, no fetching.
+export const HOUR = 36e5, DAY = 24 * HOUR, WARMUP = 7; // days replayed before now, so that it does not start blind
+const WIND = [25, 35, 50], SNOW = [6, 10, 16]; // mph sustained; inches in 24 hours
+const TABLE = [ // rows: wind under 25, 25, 35, 50+. columns: snow under 6, 6, 10, 16+
+  [1, 2, 3, 4],
+  [2, 2, 3, 4],
+  [2, 3, 3, 4],
+  [2, 3, 3, 4]
+];
+const step = (v, cuts) => cuts.filter((c) => v >= c).length, up = (n, by = 1) => Math.min(5, n + by);
+export const celsius = (f) => (f - 32) / 1.8;
+
+/** Level from the last 24 hours: strongest sustained wind, new snow and highest temperature (°F). */
+export function levelFrom(wind, snow, tempF) {
+  const n = TABLE[step(wind, WIND)][step(snow, SNOW)], c = celsius(tempF);
+  if (c >= 3) return up(n);
+  return c >= 0 && wind >= 35 && snow >= 6 ? up(n) : n;
+}
+
+/** Hour by hour: a level holds until 24 hours pass without its criteria, then drops one step per quiet 24 hours.
+ *  The inputs already look back 24 hours, so the first drop comes as soon as they fall below the level. */
+export function replay(raw) {
+  let level = raw[0], dropped = -Infinity;
+  return raw.map((n, h) => {
+    if (n >= level) level = n;
+    else if (h - dropped >= 24) { level -= 1; dropped = h; }
+    return level;
+  });
+}
+
+const median = (a) => { const s = a.filter((x) => x !== null && x !== undefined).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
+/** Snow-depth readings (inches or null) with single-hour spikes removed. */
+export const steady = (depth) => depth.map((_, i) => (depth[i] === null ? null : median(depth.slice(Math.max(0, i - 2), i + 3))));
+/** Largest rise in depth inside a window. Settling is ignored, so this can still read under the true snowfall. */
+export function rise(depth) {
+  let low = Infinity, most = 0;
+  for (const d of depth) if (d !== null) { low = Math.min(low, d); most = Math.max(most, d - low); }
+  return most;
+}
+const most = (a) => a.reduce((m, x) => (x === null || x === undefined ? m : m === null || x > m ? x : m), null);
+const higher = (a, b) => (a === null ? b : b === null ? a : Math.max(a, b));
+
+/** South and southwest go up one level from March 1 to October 1 on days forecast to reach freezing. */
+export function solar(time, dayHighF) {
+  const [m, d] = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Anchorage', month: 'numeric', day: 'numeric' }).format(time).split('/').map(Number);
+  return m >= 3 && (m < 10 || (m === 10 && d === 1)) && dayHighF !== null && celsius(dayHighF) >= 0;
+}
+
+/**
+ * times: hourly ms. station: {depth, water:[lists], wind, temp} and model: {snow, wind, temp} on those hours, null where missing.
+ * Station snow is the larger of the rise in depth and ten times the rise in water (snow pillow or gauge), because new
+ * snow settles. Station wind should be gusts: sheltered sensors read far below the ridge (see tools/diy-check.mjs). Temperatures
+ * are already moved to ridge height. `seen` is the index of the last hour the station could have reported.
+ * Each hour uses the higher of station and model; hours after `seen` are forecast only.
+ */
+export function estimate({ times, station, model, seen }) {
+  const depth = steady(station.depth), water = (station.water ?? []).map(steady), hours = times.map((t, h) => {
+    const a = Math.max(0, h - 23), past = Math.min(h, seen), sum = (from, to) => { let s = 0; for (let i = from; i <= to; i++) s += model.snow[i] ?? 0; return s; };
+    const fell = past > a ? depth.slice(Math.max(0, a - 1), past + 1) : [], has = fell.some((d) => d !== null);
+    const wet = has ? Math.max(0, ...water.map((w) => rise(w.slice(Math.max(0, a - 1), past + 1)))) * 10 : 0;
+    const snow = { station: has ? Math.max(rise(fell), wet) : null, model: sum(a, h) };
+    snow.used = Math.max(snow.station ?? 0, sum(a, past)) + sum(Math.max(a, past + 1), h);
+    const pick = (k) => { const s = h - 23 > seen ? null : most(station[k].slice(a, past + 1)), m = most(model[k].slice(a, h + 1)); return { station: s, model: m, used: higher(s, m) }; };
+    const wind = pick('wind'), temp = pick('temp');
+    return { t, snow, wind, temp, raw: wind.used === null || temp.used === null ? null : levelFrom(wind.used, snow.used, temp.used) };
+  });
+  const ok = hours.filter((x) => x.raw !== null), levels = replay(ok.map((x) => x.raw));
+  ok.forEach((x, i) => { x.level = levels[i]; });
+  const day = (t) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Anchorage', dateStyle: 'short' }).format(t), highs = new Map();
+  times.forEach((t, h) => highs.set(day(t), higher(highs.get(day(t)) ?? null, model.temp[h] ?? null)));
+  for (const x of ok) x.sunny = solar(x.t, highs.get(day(x.t))) ? up(x.level) : x.level;
+  return ok;
+}

@@ -10,12 +10,13 @@ const browser = await chromium.launch({ proxy, args: ['--use-angle=swiftshader',
 const iso = (h) => new Date(Date.now() + h * 36e5).toISOString().slice(0, 19), cors = { 'access-control-allow-origin': '*' };
 const forecast = JSON.parse(readFileSync(new URL('./fixtures/product-187829.json', import.meta.url)));
 
-async function open({ endsIn = 20, ack = true, intro = false, storm = false, wait = null, liveDanger = false, fail = false } = {}) {
+async function open({ endsIn = 20, ack = true, intro = false, storm = false, wait = null, liveDanger = false, fail = false, diy = false } = {}) {
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: +(process.env.DSF ?? 1), hasTouch: true, isMobile: true })).newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  page.on('console', (m) => { if (/^(Map:|Base map|Forest|Line data)/.test(m.text())) page.errors.push(m.text()); });
+  page.on('console', (m) => { if (process.env.LOG) console.log('>', m.text().slice(0, 300)); if (/^(Map:|Base map|Forest|Line data)/.test(m.text())) page.errors.push(m.text()); });
   if (ack) await page.addInitScript(() => localStorage.setItem('safety-ack-v1', '[true,true,true]'));
+  if (diy) await page.addInitScript(() => { if (!sessionStorage.getItem('seen')) { sessionStorage.setItem('seen', '1'); localStorage.setItem('diy-v1', '1'); } });
   if (!intro) await page.addInitScript(() => localStorage.setItem('intro-v1', '1'));
   if (!liveDanger) await page.route('https://api.avalanche.org/**', (r) => {
     if (fail) return r.abort();
@@ -33,7 +34,7 @@ async function open({ endsIn = 20, ack = true, intro = false, storm = false, wai
       const lumps = 30 * Math.sin(lo * 4.1 + la * 2) * Math.cos(la * 5.3 - lo), late = Math.max(0, Math.min(100, 85 * west + 12 + lumps)), snow = Math.max(0, wet * (0.75 + lumps / 40));
       return { cloud_cover: time.map((_, k) => (k < k0 ? 90 : late)), precipitation: time.map((_, k) => (k < k0 ? 0 : snow)) };
     };
-    const value = { precipitation: 0, cloud_cover: 40, snowfall: 0.1, temperature_2m: 20, wind_speed_10m: 15, wind_gusts_10m: 30, wind_direction_10m: 90 };
+    const value = { precipitation: 0, cloud_cover: 40, snowfall: 0.1, temperature_2m: 20, wind_speed_10m: 15, wind_gusts_10m: 30, wind_direction_10m: 90, wind_speed_850hPa: 28 };
     const hourly = { time };
     for (const v of q.get('hourly').split(',')) for (const [k, m] of (models ?? ['']).entries()) hourly[models ? `${v}_${m}` : v] = time.map((_, i) => (m.startsWith('ncep') && i > 70 ? null : value[v] * (1 + k * 0.3)));
     r.fulfill({ headers: cors, json: n > 1 ? lats.map((la, i) => ({ elevation: 400, hourly: storm ? { ...hourly, ...sky(la, lons[i]) } : hourly })) : { elevation: 400, hourly } });
@@ -275,6 +276,34 @@ const scenarios = {
     await p.click('#s-close'); await p.click('#clear');
     await longRoute(p, 'too far', [-149.1988, 60.7957], [-149.56, 60.62]).catch(() => {});
     assert.match(await p.textContent('#route'), /The limit is 15 miles/);
+    return p;
+  },
+  async diy() { // real station readings and real zone outlines; the weather model is made up
+    const p = await open({ liveDanger: true, diy: true });
+    await p.click('[data-wx=cloud]'); await settle(p); await shot(p, 'diy-all');
+    for (const [id, a, b] of [['moraine', [-149.03, 61.39], [-149.0, 61.41]], ['snowbird', [-149.2, 61.875], [-149.17, 61.885]], ['esther', [-148.11, 60.80], [-148.09, 60.82]],
+      ['cooper', [-149.75, 60.40], [-149.78, 60.415]], ['exit', [-149.66, 60.19], [-149.69, 60.2]], ['nuka', [-150.68, 59.71], [-150.65, 59.72]]]) {
+      await p.selectOption('#region', `diy-${id}`);
+      await p.waitForFunction(() => /^(DIY: (?!load)|(?!DIY|Load))/.test(document.querySelector('#danger').textContent.trim()), null, { timeout: 30000 });
+      await p.waitForTimeout(1500); await settle(p); await shot(p, `diy-${id}`);
+      console.log(id, '|', await p.textContent('#danger'), '|', await p.$eval('#region', (e) => e.value));
+      assert.match(await p.textContent('#danger'), /DIY/);
+      await p.click('#danger');
+      const s = await sheet(p);
+      assert.match(s, /not a forecast/); assert.match(s, /weak layers/);
+      console.log('  ', s.replace(/\s+/g, ' ').slice(250, 700));
+      if (id === 'moraine' || id === 'nuka') await shot(p, `diy-${id}-sheet`);
+      await p.click('#s-close');
+      await route(p, id, a, b);
+      await p.click('#b-check');
+      const c = await sheet(p); console.log('   check:', c.replace(/\s+/g, ' ').slice(140, 420));
+      if (id === 'moraine') await shot(p, 'diy-check');
+      await p.click('#s-close'); await p.click('#clear');
+    }
+    await p.evaluate(() => window.__map.jumpTo({ center: [-149.42, 60.2], zoom: 11 })); // inside the Exit Glacier circle, but an official zone
+    await p.waitForFunction(() => !/DIY|Loading/.test(document.querySelector('#danger').textContent));
+    await p.click('#b-diy'); await p.click('#diy-flip'); await p.waitForSelector('#hour:not([disabled])');
+    assert.equal(await p.$$eval('#region option', (o) => o.filter((x) => /DIY/.test(x.textContent)).length), 0);
     return p;
   },
   async areas() {

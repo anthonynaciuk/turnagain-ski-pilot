@@ -90,7 +90,11 @@ About 6,000 output tokens, $0.50 and 4 minutes, including push (estimated at the
 
 About 23,000 output tokens, $2.90 and 14 minutes, including push (last minute estimated). Map data: no change. Outside services: $0.
 
-**All ten rounds: about 388,000 output tokens, 3 hours 10 minutes, $27.40.**
+## Round 11: six DIY areas (24 December 2026 UTC)
+
+About 70,000 output tokens, $7.20 and 36 minutes, including docs and push (last minutes estimated). Map data went from 246 MB to 290 MB. Outside services: $0; station data is free and needs no key.
+
+**All eleven rounds: about 458,000 output tokens, 3 hours 46 minutes, $34.60.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

@@ -9,18 +9,21 @@ import * as Plan from './plan.js';
 import * as Sheets from './sheets.js';
 import './safety.js';
 import { $, el } from './dom.js';
-import { ALL_VIEW, AREA, ASSUMED_BANDS, BANDS_FT, DETAIL, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, cellsIn, inArea, middle, regionAt } from './regions.js';
+import { ALL_VIEW, AREA, ASSUMED_BANDS, BANDS_FT, DETAIL, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, cellsIn, detailed, inArea, middle, regionAt } from './regions.js';
+import * as Diy from './diy.js';
 import { offerIntro } from './intro.js';
 import { WIND, addSymbols, buildStyle, fillLegend } from './style.js';
 
+/** The places to jump to: the forecast areas, plus the personal DIY areas when those are switched on. */
+const PLACES = Diy.isOn() ? [...REGIONS, ...Diy.DIY] : REGIONS;
 const empty = { type: 'FeatureCollection', features: [] };
 const feature = (properties, type, coordinates) => ({ type: 'Feature', properties, geometry: { type, coordinates } });
 /** The passes with their sky at the picked hour, and a few towns to steer by. */
 const areasWith = (sky = []) => ({ type: 'FeatureCollection', features: [
-  ...REGIONS.map((r, i) => feature({ id: r.id, name: r.name, sky: sky[i] ?? '' }, 'Point', middle(r))),
+  ...PLACES.map((r, i) => feature({ id: r.id, name: r.diy ? `DIY ${r.name}` : r.name, diy: r.diy ? 1 : 0, sky: sky[i] ?? '' }, 'Point', middle(r))),
   ...Object.entries(TOWNS).map(([town, at]) => feature({ town }, 'Point', at))] });
 const remembered = () => { try { return localStorage.getItem('area'); } catch { return null; } };
-const first = REGIONS.find((r) => r.id === remembered()) ?? REGIONS[0];
+const first = PLACES.find((r) => r.id === remembered()) ?? REGIONS[0];
 
 maplibregl.addProtocol('slope', T.slopeProtocol);
 const wxCanvas = el('canvas', { width: 256, height: 256 });
@@ -36,7 +39,7 @@ const contourUrl = dem.contourProtocolUrl({
 const map = new maplibregl.Map({
   container: 'map', bounds: first.view, maxBounds: MAP_BOUNDS, minZoom: 5.3, maxZoom: 17,
   dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
-  style: buildStyle({ bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: skyCorners, skyCanvas, skyCorners, areas: areasWith(), empty })
+  style: buildStyle({ bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: skyCorners, skyCanvas, skyCorners, areas: areasWith(), empty, diy: Diy.isOn() ? Diy.circles() : empty })
 });
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
@@ -92,9 +95,20 @@ async function showForest(c) {
 let zoneJob = 0, sheetFor = null;
 $('sheet').addEventListener('close', () => { sheetFor = null; });
 async function loadDanger() {
-  const { fc, sample } = await Av.loadZones(), f = Av.pickZone(fc, center(), regionAt(...center())?.zone), id = f ? +f.id : null;
-  if (danger && danger.zone?.id === id) return showDanger();
+  const { fc, sample } = await Av.loadZones(), region = regionAt(...center())?.zone;
+  // An official zone always wins. Without the live outlines the app cannot tell, so there is no DIY rating either.
+  const own = !sample && !Av.zoneOn(fc, center(), region) ? Diy.diyAt(...center()) : undefined;
+  const f = own ? null : Av.pickZone(fc, center(), region), id = f ? +f.id : null;
+  if (danger && !own && !danger.diy && danger.zone?.id === id) return showDanger();
   const job = ++zoneJob;
+  if (own) {
+    if (danger?.diy !== own) danger = { zone: null, diy: own };
+    showDanger();
+    showFlags();
+    const est = (await Diy.loadDiy()).get(own.id);
+    if (job === zoneJob) { danger.est = est; showDanger(); if ($('sheet').open && sheetFor === danger) Sheets.diySheet({ ...danger, time: picked() }); }
+    return;
+  }
   danger = f ? { zone: Av.readZone(f), sample, region: REGIONS.find((r) => r.center === f.properties.center_id) } : { zone: null };
   showDanger();
   showFlags();
@@ -110,6 +124,11 @@ function showDanger() {
   const { zone: z, sample, product } = danger, pill = $('danger'), [icon, text] = pill.children;
   const { loading } = danger;
   let status = 'No forecast here', full = 'No avalanche forecast here';
+  const mine = danger.diy && danger.est?.at(picked());
+  if (danger.diy) {
+    status = !danger.est ? 'DIY: loading…' : mine ? `DIY: ${Av.LEVELS[mine.level]}${mine.level === 1 ? ' (new snow, wind)' : ''}` : 'DIY: no rating';
+    full = `${danger.diy.name}, personal DIY estimate, not a forecast. ${status}`;
+  }
   if (z) {
     status = z.label; full = `${z.label} avalanche danger`;
     if (sample) full = status = `SAMPLE, not a forecast: ${z.label}`;
@@ -119,12 +138,13 @@ function showDanger() {
   }
   text.textContent = status;
   pill.setAttribute('aria-label', full);
-  pill.classList.toggle('not-current', !z?.current || !!sample || !!z.fromText);
-  icon.replaceChildren(Sheets.dangerRose(danger, 34));
-  pill.disabled = !z;
+  pill.classList.toggle('diy', !!danger.diy);
+  pill.classList.toggle('not-current', !danger.diy && (!z?.current || !!sample || !!z.fromText));
+  icon.replaceChildren(danger.diy ? Sheets.diyRose(mine, 34) : Sheets.dangerRose(danger, 34));
+  pill.disabled = !z && !danger.diy;
   pill.hidden = regional(); // zoomed out there is no one zone to rate
 }
-$('danger').onclick = () => { if (danger?.zone) { sheetFor = danger; Sheets.dangerSheet(danger); } };
+$('danger').onclick = () => { if (danger?.diy) { sheetFor = danger; Sheets.diySheet({ ...danger, time: picked() }); } else if (danger?.zone) { sheetFor = danger; Sheets.dangerSheet(danger); } };
 
 // ---- weather layers and the time slider ----
 function readout() {
@@ -165,9 +185,9 @@ function showSky() {
   const src = map.getSource('sky');
   src.play(); src.pause();
 }
-const wideWeather = Wx.loadSky(MAP_BOUNDS, REGIONS.map(middle));
+const wideWeather = Wx.loadSky(MAP_BOUNDS, PLACES.map(middle));
 wideWeather.then(async (s) => { await loaded; sky = s; showWeather(); });
-const goRegional = () => map.fitBounds(ALL_VIEW, { duration: 0, padding: { top: 100, bottom: 40, left: 58, right: 58 } });
+const goRegional = () => map.fitBounds(Diy.isOn() ? [[-151.0, 59.6], ALL_VIEW[1]] : ALL_VIEW, { duration: 0, padding: { top: 100, bottom: 40, left: 58, right: Diy.isOn() ? 98 : 58 } });
 const weather = Wx.loadGrid(AREA);
 async function startWeather() {
   const g = await weather;
@@ -188,7 +208,8 @@ async function startWeather() {
   showWeather();
   showFlags();
 }
-$('hour').addEventListener('input', () => { showWeather(); showFlags(); });
+$('hour').addEventListener('input', () => { showWeather(); showFlags(); if (danger?.diy) showDanger(); });
+$('b-diy').onclick = () => Sheets.diyAbout();
 for (const b of document.querySelectorAll('[data-wx]')) b.onclick = () => {
   if (b.dataset.wx === 'cloud' && !regional()) { kind = 'cloud'; goRegional(); }
   else kind = kind === b.dataset.wx ? null : b.dataset.wx;
@@ -210,11 +231,12 @@ $('wx-now').onclick = async () => {
 
 // ---- moving between areas ----
 const pick = $('region');
-pick.append(el('option', { value: 'all' }, 'All areas'), ...REGIONS.map((r) => el('option', { value: r.id }, r.name)), el('option', { value: '', disabled: true, hidden: true }, 'Go to area'));
+pick.append(el('option', { value: 'all' }, 'All areas'), ...REGIONS.map((r) => el('option', { value: r.id }, r.name)), ...PLACES.filter((r) => r.diy).map((r) => el('option', { value: r.id }, `DIY · ${r.name}`)), el('option', { value: '', disabled: true, hidden: true }, 'Go to area'));
 const goTo = (r) => map.fitBounds(r.view, { duration: 0 });
-pick.onchange = () => { const r = REGIONS.find((x) => x.id === pick.value); if (r) goTo(r); else if (pick.value === 'all') { kind = 'cloud'; goRegional(); } };
+pick.onchange = () => { const r = PLACES.find((x) => x.id === pick.value); if (r) goTo(r); else if (pick.value === 'all') { kind = 'cloud'; goRegional(); } };
 function arrive() {
-  const far = regional(), r = (!far && regionAt(...center())) || null;
+  const far = regional(), at = center(), off = (q) => { const [x, y] = middle(q); return Math.hypot((x - at[0]) * 0.49, y - at[1]); };
+  const r = (!far && [regionAt(...at), Diy.diyAt(...at)].filter(Boolean).sort((a, b) => off(a) - off(b))[0]) || null;
   if (r) try { localStorage.setItem('area', r.id); } catch { /* not remembered */ }
   showGround();
   pick.value = far ? 'all' : r?.id ?? '';
@@ -253,18 +275,23 @@ $('r-text').textContent = START_TEXT;
  *  its place in `zones`, or -1 where no center forecasts. */
 async function attach(r) {
   r.zones = [];
+  r.diy = [];
   const jobs = [Av.loadZones().then(async ({ fc, sample }) => {
     const seen = new Map();
     for (const s of r.samples) {
       const f = Av.zoneOn(fc, [s.lon, s.lat], regionAt(s.lon, s.lat)?.zone);
       if (f && !seen.has(f)) { seen.set(f, r.zones.length); const id = +f.id; r.zones.push({ zone: Av.readZone(f), bands: BANDS_FT[id] ?? BANDS_FT[2815], assumed: ASSUMED_BANDS.has(id) || !BANDS_FT[id], sample }); }
       s.zone = f ? seen.get(f) : -1;
+      const own = f || sample ? undefined : Diy.diyAt(s.lon, s.lat);
+      if (own && !r.diy.some((d) => d.area === own)) r.diy.push({ area: own });
+      s.diy = own ? r.diy.findIndex((d) => d.area === own) : -1;
     }
+    if (r.diy.length) { const all = await Diy.loadDiy(); for (const d of r.diy) d.est = all.get(d.area.id); }
     if (!sample) await Promise.all(r.zones.map(async (z) => {
       try { z.product = await Av.loadProduct(z.zone.center, z.zone.id); z.zone = Av.withText(z.zone, z.product); } catch (e) { z.failed = true; console.warn(e); }
     }));
   })];
-  for (const s of r.samples) s.far = !inArea(s.lon, s.lat);
+  for (const s of r.samples) { s.far = !inArea(s.lon, s.lat); s.bare = !detailed(s.lon, s.lat); }
   r.grids = {};
   if (r.samples.some((s) => !s.far)) jobs.push(weather.then((g) => { r.grids.near = g; }));
   if (r.samples.some((s) => s.far)) jobs.push(wideWeather.then((g) => { r.grids.far = g; }));
@@ -318,7 +345,7 @@ async function computeRoute() {
     if (id !== job) return;
     route = r;
     showFlags();
-    const over = r.samples.filter((p) => p.above).length * r.spacing, out = r.samples.filter((p) => p.far).length;
+    const over = r.samples.filter((p) => p.above).length * r.spacing, out = r.samples.filter((p) => p.bare).length;
     const s = r.stats, mi = (m) => (m / 1609.344).toFixed(1), ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
     say(`${mi(s.distance)} mi · ${ft(s.gain).toLocaleString()} ft up · about ${Math.floor(min / 60)} h ${min % 60} min`,
       `${out === r.samples.length ? 'No trail or tree data this far out.' : `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.${out ? ' Part of the line has no trail or tree data.' : ''}`} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.`,
@@ -337,7 +364,7 @@ loaded.then(() => {
     const ending = pins.length === 1 && map.getZoom() >= 8.5; // a long line's end may need a wider view
     if (regional() && !ending) { // too far out to plan: go to the area instead
       const far = (q) => { const p = map.project(middle(q)); return Math.hypot(p.x - e.point.x, p.y - e.point.y); };
-      const [r] = REGIONS.filter((q) => { const a = map.project([q.bounds[0], q.bounds[3]]), b = map.project([q.bounds[2], q.bounds[1]]); return e.point.x > a.x - 12 && e.point.x < b.x + 12 && e.point.y > a.y - 12 && e.point.y < b.y + 12; }).sort((a, b) => far(a) - far(b));
+      const [r] = PLACES.filter((q) => { const a = map.project([q.bounds[0], q.bounds[3]]), b = map.project([q.bounds[2], q.bounds[1]]); return e.point.x > a.x - 12 && e.point.x < b.x + 12 && e.point.y > a.y - 12 && e.point.y < b.y + 12; }).sort((a, b) => far(a) - far(b));
       return r ? goTo(r) : map.jumpTo({ center: e.lngLat, zoom: 11 });
     }
     if (pins.length === 2) return;

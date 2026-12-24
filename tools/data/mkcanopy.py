@@ -16,6 +16,6 @@ def cell(c):
     Image.fromarray((o * 31.875).astype('u1')).convert('RGB').save(f, lossless=True, quality=100, method=6)
     return c, os.path.getsize(f)
 if __name__ == '__main__':
-    os.makedirs(OUT, exist_ok=True)
-    with ProcessPoolExecutor(4) as p: r = list(p.map(cell, CELLS))
+    os.makedirs(OUT, exist_ok=True)     # delete data/trees to rebuild every cell
+    with ProcessPoolExecutor(4) as p: r = list(p.map(cell, [c for c in CELLS if not os.path.exists(f'{OUT}/{c[0]}-{c[1]}.webp')]))
     print('trees', len(r), 'cells', round(sum(n for _, n in r) / 1e6, 1), 'MB, largest', max(n for _, n in r) // 1024, 'KB')

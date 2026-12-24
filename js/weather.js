@@ -95,8 +95,8 @@ async function cached(key, url, parse) {
   return out;
 }
 
-export const loadGrid = (bounds) => load('wx4', areaGrid(bounds));
-export const loadSky = (bounds, places) => load('sky-v3', skyGrid(bounds, places));
+export const loadGrid = (bounds) => load('wx5', areaGrid(bounds));
+export const loadSky = (bounds, places) => load(`sky-v4-${places.length}`, skyGrid(bounds, places));
 async function load(key, geo) {
   try {
     return { ...(await cached(key, gridUrl(geo), (j) => parseGrid(j, geo))), sample: false };
@@ -202,7 +202,7 @@ const arrow = (rank, dir, gust, coordinates) => ({ type: 'Feature', properties: 
 export function windArrows(fine, hf, sky, h, middle) {
   const { W, E, y0, y1 } = fine.geo, out = fine.geo.points.map((p, i) => arrow(windRank(i, fine.geo), fine.v.dir[hf][i], fine.v.gust[hf][i], p));
   if (sky) sky.geo.points.slice(0, sky.geo.cols * sky.geo.rows).forEach((p, i) => {
-    const y = latToY(p[1], 0), gap = 0.55, gy = (gap / 360) * 256;
+    const y = latToY(p[1], 0), gap = 1.1, gy = (gap / 360) * 256;
     if (p[0] > W - gap && p[0] < E + gap && y > y0 - gy && y < y1 + gy) return;
     out.push(arrow((i % sky.geo.cols) % 2 || Math.floor(i / sky.geo.cols) % 2 ? 1 : 0, sky.v.dir[h][i], sky.v.gust[h][i], p));
   });

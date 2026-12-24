@@ -3,6 +3,7 @@ import * as Av from './avalanche.js';
 import * as Wx from './weather.js';
 import * as Plan from './plan.js';
 import { BANDS_FT } from './regions.js';
+import * as Diy from './diy.js';
 import { el, link, openSheet, svg } from './dom.js';
 
 const { FT, MILE, HOUR } = Plan;
@@ -77,6 +78,54 @@ export function dangerSheet({ zone, sample, product, failed, loading, region, no
   openSheet(zone.name, body);
 }
 
+// ---- personal DIY areas ----
+const LAYERS_NOTE = 'It knows nothing about buried weak layers (surface hoar, facets), which cause many of the worst avalanches.';
+const CHECKED = 'Checked against 256 past days at Turnagain and Hatcher, using stations alone, the rules read lower than the avalanche center on about 2 days in 3, and two or more levels lower on about 1 in 8.';
+const notForecast = () => el('div.box.diy', el('strong', 'Personal DIY estimate, not a forecast'), `No avalanche center covers this ground. This is one person’s rule of thumb from new snow, wind and warmth. ${LAYERS_NOTE}`);
+const diyWord = (n) => (n === 1 ? 'Low for new snow and wind only' : Av.LEVELS[n]);
+const diyChip = (n) => { const c = chip(n); c.textContent = diyWord(n); return c; };
+/** One level for every elevation; south and southwest can be higher in spring sun. */
+export function diyRose(h, size, north = false) {
+  return drawRose(size, h ? `DIY estimate rose, ${diyWord(h.level)}` : 'No DIY rating', (a) => (h ? { fill: Av.COLORS[a === 4 || a === 5 ? h.sunny : h.level], 'fill-opacity': 0.8, stroke: '#d9a6ff', 'stroke-width': north ? 1 : 1.6 } : { fill: '#1a222c', stroke: '#d9a6ff', 'stroke-width': north ? 1 : 1.6 }), north);
+}
+const diyRows = (h, area) => {
+  const cell = (x, f) => (x === null || x === undefined ? '–' : f(x)), deg = (x) => `${Math.round(x)}°F`, mph = (x) => `${Math.round(x)} mph`;
+  const row = (name, v, f, note) => el('tr', el('td', name, note && el('div.mute', note)), el('td', cell(v.station, f)), el('td', cell(v.model, f)), el('td', el('strong', cell(v.used, f))));
+  return el('table', el('thead', el('tr', ['Last 24 hours', 'Station', 'Model', 'Used'].map((t) => el('th', t)))), el('tbody',
+    row('New snow', h.snow, inches), row('Wind', h.wind, mph, area.wind ? 'station gust, model ridge wind' : 'station has no wind sensor'), row('Warmest', h.temp, deg, `moved to ${area.ridge.toLocaleString()} ft`)));
+};
+const sunNote = (h) => h.sunny > h.level && el('p', el('strong', `South and southwest: ${diyWord(h.sunny)}. `), 'Up one level for sun on a day forecast above freezing.');
+const missing = (est) => el('div.box.warn', el('strong', 'No DIY rating'), `${est?.why ?? 'Nothing covers this time.'} That does not mean low danger.`);
+
+export function diySheet({ diy: area, est, time }) {
+  const h = est?.at(time), body = [notForecast()];
+  if (!est) body.push(el('p.mute', 'Loading the station…'));
+  else if (!h) body.push(missing(est));
+  else {
+    body.push(el('p.mute', `For ${dayTime(time)}. ${time > est.read + HOUR ? 'After the last station reading, so partly or fully weather forecast. ' : ''}Move the slider to change it.`),
+      el('div.prob', diyRose(h, 92, true), el('div.bands', el('div', el('span', 'Estimate'), diyChip(h.level)))), sunNote(h),
+      h.level > h.raw && el('p.mute', `The last 24 hours alone would give ${Av.LEVELS[h.raw]}. The level drops one step per quiet day.`),
+      diyRows(h, area));
+    const g = est.gust(time), start = Wx.alaskaMidnight(Date.now()) + 12 * HOUR, days = Array.from({ length: 6 }, (_, i) => start + i * 24 * HOUR).map((t) => [t, est.at(t)]).filter((d) => d[1]);
+    if (g !== null) body.push(el('p.mute', `Model gusts reach ${Math.round(g)} mph.`));
+    body.push(el('h3', 'At noon each day'), el('div.bands', days.map(([t, d]) => el('div', el('span', at(t, { weekday: 'short', month: 'short', day: 'numeric' })), diyChip(d.level)))));
+  }
+  if (est?.now) body.push(el('p.mute', `Station at ${area.feet.toLocaleString()} ft, read ${dayTime(est.read)}: ${[est.now.depth !== null && `${Math.round(est.now.depth)} in snow depth`, est.now.temp !== null && `${Math.round(est.now.temp)}°F`, area.wind && est.now.wind !== null && `wind ${Math.round(est.now.wind)}, gust ${Math.round(est.now.gust ?? est.now.wind)} mph`].filter(Boolean).join(', ')}.`));
+  body.push(el('p.mute', CHECKED), el('p', link(area.link, 'Station page (NRCS)')));
+  openSheet(`DIY · ${area.name}`, body);
+}
+
+export function diyAbout() {
+  const flip = (v) => () => { Diy.turn(v); location.reload(); };
+  openSheet('DIY areas', notForecast(), el('p', `Six circles of ${Diy.MILES} miles around weather stations outside every avalanche center’s zones: ${Diy.DIY.map((a) => a.name).join(', ')}. Where a circle overlaps an official zone, the official forecast is used.`),
+    el('p.mute', CHECKED), el('p', 'For people who already make their own avalanche calls in the field.'),
+    el('button.main.wide', { type: 'button', id: 'diy-flip', onclick: flip(!Diy.isOn()) }, Diy.isOn() ? 'Turn DIY areas off' : 'Turn DIY areas on, on this phone'));
+}
+function diyDanger({ area, est }, k, { samples, spacing }, time, pass) {
+  const on = (s) => s.diy === k, enter = time + pass[samples.findIndex(on)], h = est?.at(enter), head = el('p.zone', el('strong', `DIY · ${area.name}`), el('span.mute', ` · ${mi(Plan.lengthWhere(samples, spacing, on))}, from ${clock(enter)}`));
+  return h ? [head, el('div.box.diy', el('strong', `${diyWord(h.level)} · personal estimate, not a forecast`), LAYERS_NOTE), sunNote(h), diyRows(h, area)] : [head, missing(est)];
+}
+
 function profile(route, marks) {
   const s = route.samples, W = 340, H = 70, e = s.map((p) => p.elev * FT), lo = Math.min(...e), hi = Math.max(...e, lo + 1);
   const x = (i) => (i / (s.length - 1)) * W, y = (v) => 62 - ((v - lo) / (hi - lo)) * 50;
@@ -128,13 +177,14 @@ function zoneDanger({ zone, bands, assumed, product, failed, sample, on, enter, 
 
 export function lineSheet({ route, time }) {
   const { samples, spacing, stats, grids } = route, up = Plan.climbTime(stats, settings().pace), pass = Plan.passing(samples, spacing, up), body = [];
-  const flags = terrainFlags(route), zones = lineZones(route, time), bare = Plan.lengthWhere(samples, spacing, (s) => !(s.zone >= 0)), many = zones.length > 1 || (zones.length && bare > 0);
+  const flags = terrainFlags(route), zones = lineZones(route, time), bare = Plan.lengthWhere(samples, spacing, (s) => !(s.zone >= 0) && !(s.diy >= 0)), own = route.diy ?? [], many = zones.length > 1 || (zones.length && (bare > 0 || own.length > 0));
   body.push(el('p.mute', `If you start climbing ${dayTime(time)}. Move the slider on the map to change it.`));
   body.push(profile(route, [{ parts: flags.find((f) => f.key === 'above')?.parts ?? [], color: '#ffd166' }, { parts: zones.flatMap((z) => z.problems.flatMap((p) => p.parts)), color: '#f7941e' }]));
 
   body.push(el('h3', 'Danger on this line'));
   for (const z of zones) body.push(...zoneDanger(z, route, many));
-  if (bare) body.push(el('div.box.warn', el('strong', `No forecast zone · ${zones.length ? mi(bare) : 'the whole line'}`), 'No avalanche center covers this ground. That does not mean low danger.'));
+  own.forEach((d, k) => body.push(...diyDanger(d, k, route, time, pass)));
+  if (bare) body.push(el('div.box.warn', el('strong', `No forecast zone · ${zones.length || own.length ? mi(bare) : 'the whole line'}`), 'No avalanche center covers this ground. That does not mean low danger.'));
 
   body.push(el('h3', 'Terrain flags'));
   for (const f of flags) body.push(el(`div.box.${f.cls}`, el('strong', f.title), el('span', f.text)));
