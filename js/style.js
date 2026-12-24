@@ -66,9 +66,9 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       { id: 'out-highway-case', type: 'line', source: 'over', maxzoom: 12.5, filter: ['all', kind('highway'), ['has', 'out']], layout: round, paint: { 'line-color': '#0b1016', 'line-width': 3 } },
       { id: 'over-highway', type: 'line', source: 'over', maxzoom: DETAIL, filter: ['all', kind('highway'), ['!', ['has', 'out']]], layout: round, paint: { 'line-color': '#fff', 'line-width': zoom(6, 0.8, 10, 1.6) } },
       { id: 'out-highway', type: 'line', source: 'over', maxzoom: 12.5, filter: ['all', kind('highway'), ['has', 'out']], layout: round, paint: { 'line-color': '#fff', 'line-width': zoom(6, 0.8, 10, 1.6) } },
-      { id: 'weather', type: 'raster', source: 'weather', paint: { 'raster-fade-duration': 0 } },
+      { id: 'weather', type: 'raster', source: 'weather', paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(REGIONAL, 1, 11, 0.45) } } /* lighter up close: heavy snow and the steepest slopes are both purple */,
       { id: 'sky', type: 'raster', source: 'sky', maxzoom: REGIONAL, layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(REGIONAL - 0.6, 1, REGIONAL, 0) } },
-      { id: 'over-coast', type: 'line', source: 'over', maxzoom: REGIONAL, filter: kind('coast'), paint: { 'line-color': '#0b1016', 'line-width': 0.9, 'line-opacity': 0.55 } }, // stays readable on cloud
+      { id: 'over-coast', type: 'line', source: 'over', maxzoom: REGIONAL, filter: kind('coast'), paint: { 'line-color': '#0b1016', 'line-width': 1.1, 'line-opacity': 0.75 } }, // stays readable on cloud
       // Official forecast zones, colored by the day's danger, for when you are zoomed out. Gone before slope shading starts.
       { id: 'zone-fill', type: 'fill', source: 'zones', maxzoom: 10, paint: { 'fill-color': ['get', 'color'], 'fill-opacity': zoom(8, 0.34, 10, 0) } },
       { id: 'zone-case', type: 'line', source: 'zones', maxzoom: 10, layout: round, paint: { 'line-color': '#0b1016', 'line-width': 3, 'line-opacity': zoom(9.2, 0.6, 10, 0) } },

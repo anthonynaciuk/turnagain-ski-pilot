@@ -42,7 +42,8 @@
   <div id="wx">
     <div class="row"><span id="when">Loading weather…</span><button id="wx-now" type="button" aria-haspopup="dialog"></button></div>
     <div id="days" aria-hidden="true"></div>
-    <input id="hour" type="range" min="0" max="143" value="0" step="1" aria-label="Forecast hour" disabled>
+    <div id="slider"><i id="ahead" hidden></i><input id="hour" type="range" min="0" max="143" value="0" step="1" aria-label="Forecast hour" disabled></div>
+    <div id="snow-legend" hidden><span></span><div role="img" aria-label="Snowfall colors: 0, 1, 3, 6, 10, 16 and 24 inches or more"></div></div>
   </div>
   <p class="fine">Planning aid only. It does not check snowpack. Unmarked terrain is not rated safe. <button id="b-safety" type="button">Safety notes</button> · <button id="b-diy" type="button">DIY areas</button> · <button id="b-intro" type="button">How to use</button></p>
 </section>

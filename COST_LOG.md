@@ -98,7 +98,11 @@ About 70,000 output tokens, $7.20 and 36 minutes, including docs and push (last 
 
 About 16,000 output tokens, $2.70 and 22 minutes, including docs and push (last minutes estimated). Map data: no change. Outside services: $0.
 
-**All twelve rounds: about 474,000 output tokens, 4 hours 8 minutes, $37.30.**
+## Round 13: bolder weather layers, 24-hour snow bar and legend (24 December 2026 UTC)
+
+About 15,000 output tokens, $1.00 and 19 minutes, including docs and push (last minute estimated). Map data: no change. Outside services: $0.
+
+**All thirteen rounds: about 489,000 output tokens, 4 hours 27 minutes, $38.30.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

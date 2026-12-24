@@ -35,7 +35,7 @@ export function gridUrl(geo) {
   })}`;
 }
 
-/** {geo, times:[ms], first, v:{cloud,snow,snow24,temp,wind,gust,dir}[hour][point], elev[point]}. `first` is today's midnight. */
+/** {geo, times:[ms], first, v:{cloud,snow,snow24,snowNext,temp,wind,gust,dir}[hour][point], elev[point]}. `first` is today's midnight. */
 export function parseGrid(json, geo) {
   const list = Array.isArray(json) ? json : [json];
   if (list.length !== geo.points.length) throw new Error('Unexpected number of weather points');
@@ -50,6 +50,8 @@ export function parseGrid(json, geo) {
   while (n && Object.values(v).some((a) => a[n - 1].some((x) => x === null))) n--; // the last hours can be missing
   if (n <= geo.past) throw new Error('No weather values');
   for (const k in v) v[k].length = n;
+  // Each hour's snowfall fell in the hour before it. snow24 looks back (line check); snowNext looks ahead (map layer).
+  if (v.snow) v.snowNext = v.snow.map((_, h) => geo.points.map((_, p) => { let s = 0; for (let i = h + 1; i <= Math.min(n - 1, h + 24); i++) s += v.snow[i][p] ?? 0; return s; }));
   if (v.snow) v.snow24 = v.snow.map((_, h) => geo.points.map((_, p) => { let s = 0; for (let i = Math.max(0, h - 23); i <= h; i++) s += v.snow[i][p] ?? 0; return s; }));
   return { geo, times: times.slice(0, n), first: geo.past, v, elev: list.map((p) => p.elevation ?? 0) };
 }
@@ -120,7 +122,7 @@ export function weatherAt(grid, h, lon, lat, metres) {
   const [u, w] = place(grid.geo, lon, lat), at = (a) => interpolate(a, u, w, grid.geo), v = grid.v, rad = Math.PI / 180;
   const x = at(v.dir[h].map((d) => Math.sin(d * rad))), y = at(v.dir[h].map((d) => Math.cos(d * rad)));
   const sea = at(v.temp[h].map((t, i) => t + LAPSE * grid.elev[i]));
-  return { cloud: at(v.cloud[h]), snow24: at(v.snow24[h]), wind: at(v.wind[h]), gust: at(v.gust[h]),
+  return { cloud: at(v.cloud[h]), snow24: at(v.snow24[h]), snowNext: at(v.snowNext[h]), wind: at(v.wind[h]), gust: at(v.gust[h]),
     dir: (Math.atan2(x, y) / rad + 360) % 360, temp: metres === undefined ? at(v.temp[h]) : sea - LAPSE * metres };
 }
 export const compass = (deg) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
@@ -134,9 +136,20 @@ const ramp = (stops, x) => { // [[value, r, g, b, alpha], ...]
   return stops.at(-1).slice(1);
 };
 export const LAYERS = {
-  snow: { field: 'snow24', stops: [[0, 120, 190, 255, 0], [1, 120, 190, 255, 45], [6, 95, 160, 255, 110], [12, 150, 130, 255, 150], [24, 235, 170, 255, 185]] },
-  wind: { field: 'gust', stops: [[10, 90, 220, 210, 0], [20, 90, 220, 210, 45], [35, 60, 200, 230, 100], [50, 130, 140, 255, 145], [70, 230, 130, 255, 180]] }
+  snow: { field: 'snowNext', stops: [[0.05, 120, 190, 255, 0], [0.3, 120, 190, 255, 110], [1, 120, 190, 255, 160], [6, 95, 160, 255, 220], [12, 150, 130, 255, 225], [24, 235, 170, 255, 240]] },
+  wind: { field: 'gust', stops: [[10, 90, 220, 210, 0], [20, 90, 220, 210, 85], [35, 60, 200, 230, 145], [50, 130, 140, 255, 190], [70, 230, 130, 255, 215]] }
 };
+/** Marks on the snow legend, inches. 6, 10 and 16 are also the steps in the DIY rules. */
+export const SNOW_MARKS = [0, 1, 3, 6, 10, 16, 24];
+/** CSS gradient with the map layer's own colors over `ground`, evenly spaced between the marks. */
+export function snowGradient(ground = [58, 61, 64]) {
+  const n = SNOW_MARKS.length - 1, out = [];
+  for (let k = 0; k <= n * 4; k++) {
+    const i = Math.min(n - 1, k >> 2), t = k / 4 - i, [r, g, b, a] = ramp(LAYERS.snow.stops, SNOW_MARKS[i] + t * (SNOW_MARKS[i + 1] - SNOW_MARKS[i])), q = a / 255;
+    out.push(`rgb(${[r, g, b].map((c, j) => Math.round(c * q + ground[j] * (1 - q))).join(' ')}) ${((100 * k) / (n * 4)).toFixed(1)}%`);
+  }
+  return `linear-gradient(90deg, ${out.join(', ')})`;
+}
 const F = 96, G = F + 1;
 /** One value over the whole map on a G x G lattice: the coarse grid, with the finer one taking over in the test area. */
 function blended(key, sky, h, fine, hf) {
@@ -182,7 +195,7 @@ export function drawSky(canvas, sky, h, fine, hf) {
     for (let x = 0; x < n; x++, i++) {
       const mix = (v) => sample(v, (x / n) * F, (y / n) * F);
       const amount = mix(cover) / 100, t = tex[i], patch = smooth(clamp((t - 1.15 + 1.3 * amount) / 0.44 + 0.5));
-      const rain = clamp(mix(wet) / 0.03) * 0.9, cloud = Math.max(rain, 0.62 * smooth(clamp((amount - 0.15) / 0.7)) + 0.38 * patch * clamp(amount * 4)), white = 168 + 87 * (0.6 * t + 0.4 * cloud);
+      const rain = clamp(mix(wet) / 0.03) * 0.9, cloud = Math.max(rain, 0.62 * smooth(clamp((amount - 0.15) / 0.62)) + 0.38 * patch * clamp(amount * 4)), white = 186 + 69 * (0.6 * t + 0.4 * cloud);
       // white or blue cloud over a dark veil that dims the ground, so that clear and cloudy read apart at a glance
       const veil = 0.42 * (1 - cloud), alpha = cloud * 0.96 + veil, q = (cloud * 0.96) / alpha, o = i * 4;
       d[o] = q * (white - white * 0.68 * rain) + (1 - q) * 6; d[o + 1] = q * (white + 3 - white * 0.46 * rain) + (1 - q) * 10; d[o + 2] = q * (white + 8 + 4 * rain) + (1 - q) * 18; d[o + 3] = 255 * alpha;

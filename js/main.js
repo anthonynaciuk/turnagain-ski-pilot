@@ -147,16 +147,32 @@ function showDanger() {
 $('danger').onclick = () => { if (danger?.diy) { sheetFor = danger; Sheets.diySheet({ ...danger, time: picked() }); } else if (danger?.zone) { sheetFor = danger; Sheets.dangerSheet(danger); } };
 
 // ---- weather layers and the time slider ----
+/** Hours of snow the layer adds up from the slider's time: 24, or fewer where the forecast ends. */
+const ahead = () => Math.min(24, grid.times.length - 1 - +$('hour').value);
+const along = (f) => `calc(11px + ${f} * (100% - 22px))`; // where the slider's handle sits at a share of its range
+Wx.SNOW_MARKS.forEach((m, i, a) => { const b = el('b', i === a.length - 1 ? `${m}+` : `${m}`); b.style.left = `${3 + (92 * i) / (a.length - 1)}%`; $('snow-legend').lastElementChild.append(b); });
+$('snow-legend').lastElementChild.style.background = Wx.snowGradient();
+function showAhead() {
+  const on = kind === 'snow', s = $('hour'), n = ahead(), range = s.max - s.min, from = (s.value - s.min) / range;
+  $('snow-legend').hidden = !on;
+  $('ahead').hidden = !on || !n;
+  if (!on) return;
+  $('ahead').style.left = along(from);
+  $('ahead').style.width = `calc(${n / range} * (100% - 22px))`;
+  $('snow-legend').firstElementChild.textContent = n === 24 ? 'Snow in the next 24 hours, inches' : n ? `Snow in the next ${n} hours, inches (the forecast ends there)` : 'The forecast ends here';
+}
 function readout() {
   const g = grid, i = +$('hour').value;
   if (!g) return;
   $('when').textContent = new Date(g.times[i]).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' });
-  const w = atCenter(), text = w && { cloud: `${Wx.skyWord(w.cloud)} · ${Math.round(w.cloud)}% cloud`, snow: `${w.snow24 < 1 ? w.snow24.toFixed(1) : Math.round(w.snow24)} in snow in 24 h`, wind: `${Wx.compass(w.dir)} ${Math.round(w.wind)}, gusts ${Math.round(w.gust)} mph` }[kind ?? 'cloud'];
+  const w = atCenter(), text = w && { cloud: `${Wx.skyWord(w.cloud)} · ${Math.round(w.cloud)}% cloud`, snow: `${w.snowNext < 1 ? w.snowNext.toFixed(1) : Math.round(w.snowNext)} in snow, next ${ahead()} h`, wind: `${Wx.compass(w.dir)} ${Math.round(w.wind)}, gusts ${Math.round(w.gust)} mph` }[kind ?? 'cloud'];
   $('wx-now').textContent = regional() ? (sky?.sample || g.sample ? 'SAMPLE clouds, not real' : 'Forecast here ›') : w ? `${g.sample || sky?.sample ? 'SAMPLE · ' : ''}${text} ›` : 'Forecast here ›';
 }
 function showWeather() {
   if (!grid) return;
   readout();
+  showAhead();
+  if (regional() && !pins.length) sayRegional();
   showSky();
   const patch = !!sky && (kind === 'snow' || kind === 'wind');
   map.setLayoutProperty('weather', 'visibility', patch ? 'visible' : 'none');
@@ -202,7 +218,7 @@ async function startWeather() {
   for (let i = g.first; last - i >= 12; i += 24) { // the feed starts at Alaska midnight
     const s = el('span', i > g.first ? new Date(g.times[i] + 12 * 36e5).toLocaleDateString('en-US', { timeZone: Wx.TZ, weekday: 'short', day: 'numeric' }) : 'Today');
     s.onclick = () => { slider.value = i > g.first ? Math.min(last, i + 12) : Math.max(g.first, g.times.findLastIndex((t) => t <= Date.now())); showWeather(); showFlags(); paintZones(); }; // noon that day
-    s.style.left = `${(100 * (i - g.first)) / (last - g.first)}%`;
+    s.style.left = along((i - g.first) / (last - g.first));
     $('days').append(s);
   }
   showWeather();
@@ -234,6 +250,7 @@ const pick = $('region');
 pick.append(el('option', { value: 'all' }, 'All areas'), ...REGIONS.map((r) => el('option', { value: r.id }, r.name)), ...PLACES.filter((r) => r.diy).map((r) => el('option', { value: r.id }, `DIY · ${r.name}`)), el('option', { value: '', disabled: true, hidden: true }, 'Go to area'));
 const goTo = (r) => map.fitBounds(r.view, { duration: 0 });
 pick.onchange = () => { const r = PLACES.find((x) => x.id === pick.value); if (r) goTo(r); else if (pick.value === 'all') { kind = 'cloud'; goRegional(); } };
+const sayRegional = () => say('Where to ski?', `${{ cloud: 'Dark is clear, white is cloud, blue is snow or rain.', snow: 'Blue to purple to pink is more snow. No color is none.', wind: 'Teal to purple is stronger gusts.' }[kind] ?? 'Outlines show avalanche danger.'} Tap the map to zoom in there.`);
 function arrive() {
   const far = regional(), at = center(), off = (q) => { const [x, y] = middle(q); return Math.hypot((x - at[0]) * 0.49, y - at[1]); };
   const r = (!far && [regionAt(...at), Diy.diyAt(...at)].filter(Boolean).sort((a, b) => off(a) - off(b))[0]) || null;
@@ -241,7 +258,7 @@ function arrive() {
   showGround();
   showZones();
   pick.value = far ? 'all' : r?.id ?? '';
-  if (!pins.length) far ? say('Where to ski?', 'Dark is clear, white is cloud, blue is snow or rain. Tap the map to zoom in there.') : say('Tap the map to set your start', START_TEXT);
+  if (!pins.length) far ? sayRegional() : say('Tap the map to set your start', START_TEXT);
   readout();
   if (grid) showSky();
   showWind();

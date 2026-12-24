@@ -94,6 +94,11 @@ test('24 hour snow is the sum of the last 24 hours', () => {
   j.forEach((p) => p.hourly.snowfall.fill(0.25));
   const g = Wx.parseGrid(j, geo);
   assert.equal(g.v.snow24[30][3], 6);
+  assert.deepEqual([30, g.times.length - 11, g.times.length - 1].map((h) => g.v.snowNext[h][3]), [6, 2.5, 0]); // ahead, and only as far as the forecast
+  j.forEach((p) => { p.hourly.snowfall.fill(0); p.hourly.snowfall[40] = 5; });
+  const one = Wx.parseGrid(j, geo).v;
+  assert.deepEqual([15, 16, 39, 40].map((h) => one.snowNext[h][3]), [0, 5, 5, 0]);
+  assert.deepEqual([39, 40, 63, 64].map((h) => one.snow24[h][3]), [0, 5, 5, 0]);
   assert.equal(Wx.weatherAt(g, 30, -149.2, 60.8).snow24, 6);
 });
 test('wind arrows thin out evenly', () => {

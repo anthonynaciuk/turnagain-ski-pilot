@@ -18,6 +18,7 @@ let done = read(), tab = 0;
 const all = () => TOPICS.every((_, i) => done[i]);
 
 function draw() {
+  $('safety').setAttribute('closedby', all() ? 'closerequest' : 'none'); // newer browsers then ignore Esc and Back altogether; the rest is below
   const t = TOPICS[tab];
   $('safety').replaceChildren(
     el('div.row', el('span.mute', 'BEFORE YOU PLAN'), el('span.mute', `${TOPICS.filter((_, i) => done[i]).length} of 3 acknowledged`)),

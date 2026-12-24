@@ -215,7 +215,7 @@ export function lineSheet({ route, time }) {
       const most = (k) => known.reduce((b, w) => (w[k] > b[k] ? w : b)), where = (w) => `at mile ${((w.i * spacing) / Plan.MILE).toFixed(1)}, ${clock(w.t)}`, g = most('gust'), c = most('cloud');
       body.push(el('p', `Strongest gust ${Math.round(g.gust)} mph ${where(g)}. Most cloud ${Math.round(c.cloud)}% ${where(c)}.${known.length < all.length ? ' Part of the line has no weather.' : ''}`));
     }
-    body.push(el('table', el('thead', el('tr', ['', 'Temp', 'Wind mph', 'Snow 24 h', 'Cloud'].map((h) => el('th', h)))), el('tbody', rows)),
+    body.push(el('table', el('thead', el('tr', ['', 'Temp', 'Wind mph', 'Snow, past 24 h', 'Cloud'].map((h) => el('th', h)))), el('tbody', rows)),
       el('p.mute', 'Model weather for the wider area. Ridges are usually windier than this.'));
   }
   openSheet('Line check', body);

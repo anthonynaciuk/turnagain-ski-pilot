@@ -32,7 +32,7 @@ async function open({ endsIn = 20, ack = true, intro = false, storm = false, wai
     const sky = (la, lo) => { // a storm in the west that has cleared Valdez by day four
       const west = Math.max(0, Math.min(1, (-146.6 - lo) / 1.4)), wet = la < 61.3 ? 0.06 * west : 0, k0 = 72 + past * 24;
       const lumps = 30 * Math.sin(lo * 4.1 + la * 2) * Math.cos(la * 5.3 - lo), late = Math.max(0, Math.min(100, 85 * west + 12 + lumps)), snow = Math.max(0, wet * (0.75 + lumps / 40));
-      return { cloud_cover: time.map((_, k) => (k < k0 ? 90 : late)), precipitation: time.map((_, k) => (k < k0 ? 0 : snow)) };
+      return { snowfall: time.map(() => Math.max(0, (24 * Math.exp(-((lo + 148.6) ** 2) / 1.2 - ((la - 60.9) ** 2) / 0.35) + 3 * Math.sin(lo * 2.2) * Math.cos(la * 3)) / 24)), cloud_cover: time.map((_, k) => (k < k0 ? 90 : late)), precipitation: time.map((_, k) => (k < k0 ? 0 : snow)) };
     };
     const value = { precipitation: 0, cloud_cover: 40, snowfall: 0.1, temperature_2m: 20, wind_speed_10m: 15, wind_gusts_10m: 30, wind_direction_10m: 90, wind_speed_850hPa: 28 };
     const hourly = { time };
@@ -112,7 +112,14 @@ const scenarios = {
   async weather() {
     const p = await open();
     await p.click('[data-wx=snow]');
-    assert.match(await p.textContent('#wx-now'), /in snow in 24 h/);
+    assert.match(await p.textContent('#wx-now'), /in snow, next 24 h/);
+    assert.equal(await p.isHidden('#snow-legend'), false);
+    const bar = () => p.$eval('#ahead', (e) => { const r = e.getBoundingClientRect(), h = document.querySelector('#hour').getBoundingClientRect(); return [r.left, r.right, h.left, h.width].map(Math.round); });
+    let [l, rt, hl, hw] = await bar(); assert.ok(Math.abs(rt - l - ((hw - 22) * 24) / 143) < 2);
+    await p.$eval('#hour', (e) => { e.value = +e.max - 10; e.dispatchEvent(new Event('input')); });
+    [l, rt] = await bar(); assert.ok(Math.abs(rt - (hl + hw - 11)) < 2, 'stops at the end of the forecast');
+    assert.match(await p.textContent('#snow-legend'), /next 10 hours/); await shot(p, 'snow-end');
+    await p.click('#days span:nth-child(2)');
     await settle(p); await shot(p, 'snow');
     await p.click('[data-wx=wind]');
     assert.match(await p.textContent('#wx-now'), /^E 15, gusts 30 mph/);
@@ -241,9 +248,11 @@ const scenarios = {
   async safety() {
     const p = await open({ ack: false }), shown = () => p.$eval('#safety', (e) => e.open);
     await p.waitForTimeout(300);
-    await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+    await p.evaluate(() => document.querySelector('#safety').addEventListener('close', () => { window.__closed = 1; }));
+    await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
     await p.waitForTimeout(200);
-    await p.waitForFunction(() => document.querySelector('#safety').open, null, { timeout: 5000 }); // cannot be dismissed: it comes straight back
+    assert.equal(await shown(), true, 'cannot be dismissed');
+    assert.equal(await p.evaluate(() => window.__closed ?? 0), 0, 'never even flashes shut');
     await shot(p, 'safety');
     for (let i = 0; i < 3; i++) await p.click('#safety .main');
     assert.equal(await shown(), false);
@@ -296,6 +305,16 @@ const scenarios = {
     await p.selectOption('#region', 'turnagain'); await settle(p);
     assert.equal(await p.isHidden('#zone-legend'), true);
     assert.equal(await p.evaluate(() => window.__map.queryRenderedFeatures({ layers: ['zone-fill', 'zone-line'] }).length), 0);
+    return p;
+  },
+  async snow() { // a made-up storm, 0 to 24 in, to judge the colors
+    const p = await open({ storm: true, liveDanger: true });
+    await p.click('[data-wx=snow]'); await p.click('#days span:nth-child(3)'); await p.waitForTimeout(2000); await settle(p); await shot(p, 'snow-near');
+    await p.selectOption('#region', 'all'); await p.click('[data-wx=snow]'); await p.waitForTimeout(1500); await settle(p); await shot(p, 'snow-all');
+    assert.equal(await p.isHidden('#ahead'), false);
+    await p.click('[data-wx=wind]'); await settle(p); await shot(p, 'wind-all');
+    assert.equal(await p.isHidden('#ahead') && await p.isHidden('#snow-legend'), true);
+    await p.click('[data-wx=cloud]'); await settle(p); await shot(p, 'cloud-all');
     return p;
   },
   async retry() { // the feed is down at first, then answers: the outlines must appear without a reload
@@ -372,6 +391,7 @@ const scenarios = {
   }
 };
 const names = only.length ? only : Object.keys(scenarios);
-const results = await Promise.allSettled(names.map(async (n) => { const p = await scenarios[n](); assert.deepEqual(p.errors, []); }));
+const results = [], queue = [...names.entries()]; // five at a time: more starve each other and time out
+await Promise.all(Array.from({ length: 5 }, async () => { for (let j; (j = queue.shift());) [results[j[0]]] = await Promise.allSettled([(async () => { const p = await scenarios[j[1]](); assert.deepEqual(p.errors, []); await p.close(); })()]); }));
 results.forEach((r, i) => { if (process.env.V && r.reason) console.log(r.reason.stack); console.log(`${names[i]}: ${r.status === 'fulfilled' ? 'ok' : `FAILED ${r.reason?.message?.slice(0, 600)}`}`); if (r.reason) process.exitCode = 1; });
 await browser.close();
