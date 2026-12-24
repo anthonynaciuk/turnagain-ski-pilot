@@ -46,5 +46,6 @@ export function combine(area, rows) {
   });
   const data = Object.entries(lists).map(([elementCode, m]) => ({ stationElement: { elementCode }, values: [...m].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([date, value]) => ({ date, value })) }));
   data.push({ stationElement: { elementCode: 'PREC' }, values: values(rows[0], 'PREC') });
-  return { stationTriplet: area.station, data, source, silent: area.parts.filter((_, i) => !rows[i]).map((q) => q.name) };
+  const heat = area.parts.map((q, i) => ({ feet: q.feet, temps: new Map(values(rows[i], 'TOBS').map((v) => [v.date, v.value])) }));
+  return { stationTriplet: area.station, data, source, heat, silent: area.parts.filter((_, i) => !rows[i]).map((q) => q.name) };
 }

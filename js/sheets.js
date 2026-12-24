@@ -88,12 +88,22 @@ const diyChip = (n) => { const c = chip(n); c.textContent = diyWord(n); return c
 export function diyRose(h, size, north = false) {
   return drawRose(size, h ? `DIY estimate rose, ${diyWord(h.level)}` : 'No DIY rating', (a) => (h ? { fill: Av.COLORS[a === 4 || a === 5 ? h.sunny : h.level], 'fill-opacity': 0.8, stroke: '#d9a6ff', 'stroke-width': north ? 1 : 1.6 } : { fill: '#1a222c', stroke: '#d9a6ff', 'stroke-width': north ? 1 : 1.6 }), north);
 }
+/** Where it snowed and where it rained in the last 24 hours. */
+export function lineText({ now, low, high, snow }, area) {
+  const ft = (x) => (Math.max(0, Math.round(x / 100)) * 100).toLocaleString();
+  if (snow === null) return now === null ? null : now < 50 ? 'No rain or snow in these 24 hours. It is cold enough to snow down to sea level.' : `No rain or snow in these 24 hours. The snow line is at about ${ft(now)} ft.`;
+  if (snow === 0) return 'Too warm: rain to the top of this circle.';
+  const some = snow < 0.95 ? ' For part of the time it rained to the top.' : '';
+  if (high < 50) return 'Snow down to sea level.';
+  return `Snow above ${high - low >= 400 ? `a line that moved between ${low < 50 ? 'sea level' : `${ft(low)} ft`} and about ${ft(high)} ft` : `about ${ft(Math.max(50, (low + high) / 2))} ft`}, rain below.${some}${high > area.mid ? ' That line is above most of the ground here: less snow fell lower down.' : ''}`;
+}
+const lineNote = (h, area) => h.line && lineText(h.line, area) && el('p.snowline', el('strong', 'Snow line: '), lineText(h.line, area));
 const diyRows = (h, area, est) => {
   const from = est.windFrom?.(h.t);
   const cell = (x, f) => (x === null || x === undefined ? '–' : f(x)), deg = (x) => `${Math.round(x)}°F`, mph = (x) => `${Math.round(x)} mph`;
   const row = (name, v, f, note) => el('tr', el('td', name, note && el('div.mute', note)), el('td', cell(v.station, f)), el('td', cell(v.model, f)), el('td', el('strong', cell(v.used, f))));
   return el('table', el('thead', el('tr', ['Last 24 hours', 'Station', 'Model', 'Used'].map((t) => el('th', t)))), el('tbody',
-    row('New snow', h.snow, inches, area.parts ? `station: ${area.parts[0].name} gauge, freezing hours only` : area.snow === 'gauge' && 'station gauge, freezing hours only'), row('Wind', h.wind, mph, from ? `station gust: ${from}; model ridge wind` : area.wind ? 'station gust, model ridge wind' : 'station has no wind sensor'), row('Warmest', h.temp, deg, `moved to ${area.ridge.toLocaleString()} ft`)));
+    row('New snow', h.snow, inches, area.parts ? `station: ${area.parts[0].name} gauge, above the snow line` : area.snow === 'gauge' ? 'station gauge, above the snow line' : 'above the snow line'), row('Wind', h.wind, mph, from ? `station gust: ${from}; model ridge wind` : area.wind ? 'station gust, model ridge wind' : 'station has no wind sensor'), row('Warmest', h.temp, deg, `moved to ${area.ridge.toLocaleString()} ft`)));
 };
 const sunNote = (h) => h.sunny > h.level && el('p', el('strong', `South and southwest: ${diyWord(h.sunny)}. `), 'Up one level for sun on a day forecast above freezing.');
 const missing = (est) => el('div.box.warn', el('strong', 'No DIY rating'), `${est?.why ?? (est?.partial ? `${est.partial} Nothing covers this time.` : 'Nothing covers this time.')} That does not mean low danger.`);
@@ -109,7 +119,7 @@ export function diySheet({ diy: area, est, time, retry }) {
     body.push(el('p.mute', `For ${dayTime(time)}. ${est.read && time > est.read + HOUR ? 'After the last station reading, so partly or fully weather forecast. ' : ''}Move the slider to change it.`),
       el('div.prob', diyRose(h, 92, true), el('div.bands', el('div', el('span', 'Estimate'), diyChip(h.level)))), sunNote(h),
       h.level > h.raw && el('p.mute', `The last 24 hours alone would give ${Av.LEVELS[h.raw]}. The level drops one step per quiet day.`),
-      diyRows(h, area, est));
+      lineNote(h, area), diyRows(h, area, est));
     const g = est.gust(time), start = Wx.alaskaMidnight(Date.now()) + 12 * HOUR, days = Array.from({ length: 6 }, (_, i) => start + i * 24 * HOUR).map((t) => [t, est.at(t)]).filter((d) => d[1]);
     if (g !== null) body.push(el('p.mute', `Model gusts reach ${Math.round(g)} mph.`));
     body.push(el('h3', 'At noon each day'), el('div.bands', days.map(([t, d]) => el('div', el('span', at(t, { weekday: 'short', month: 'short', day: 'numeric' })), diyChip(d.level)))));
@@ -128,7 +138,7 @@ export function diyAbout() {
 }
 function diyDanger({ area, est }, k, { samples, spacing }, time, pass) {
   const on = (s) => s.diy === k, enter = time + pass[samples.findIndex(on)], h = est?.at(enter), head = el('p.zone', el('strong', `DIY · ${area.name}`), el('span.mute', ` · ${mi(Plan.lengthWhere(samples, spacing, on))}, from ${clock(enter)}`));
-  return h ? [head, el('div.box.diy', el('strong', `${diyWord(h.level)} · personal estimate, not a forecast`), LAYERS_NOTE), est.partial && el('div.box.warn', est.partial), sunNote(h), diyRows(h, area, est)] : [head, missing(est)];
+  return h ? [head, el('div.box.diy', el('strong', `${diyWord(h.level)} · personal estimate, not a forecast`), LAYERS_NOTE), est.partial && el('div.box.warn', est.partial), sunNote(h), lineNote(h, area), diyRows(h, area, est)] : [head, missing(est)];
 }
 
 function profile(route, marks) {

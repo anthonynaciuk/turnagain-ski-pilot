@@ -357,7 +357,7 @@ const scenarios = {
       const s = (await sheet(p)).replace(/\s+/g, ' '); console.log(`${id}:`, s.slice(0, 1100)); await shot(p, `st-${id}-sheet`);
       assert.match(s, inside ? /inside the official .* use the official forecast there/ : /No avalanche center covers this ground/); assert.doesNotMatch(s, /could not be read|too old/);
       if (id === 'portage') {
-        assert.match(s, /station: Portage Lake gauge/); assert.match(s, /station gust: (Portage Lake|Tunnel, \w+ side)/); assert.match(s, /3 stations combined/); assert.match(s, /No working mountaintop wind station/);
+        assert.match(s, /Snow line: \w+/); assert.match(s, /station: Portage Lake gauge/); assert.match(s, /station gust: (Portage Lake|Tunnel, \w+ side)/); assert.match(s, /3 stations combined/); assert.match(s, /No working mountaintop wind station/);
         for (const [x, z] of [[-148.8333, 60.7833], [-148.8127, 60.79]]) { await p.click('#s-close'); const k = await p.evaluate((c) => window.__map.project(c), [x, z]); await p.touchscreen.tap(k.x, k.y); assert.equal(await card(), `DIY · ${name}`); } // the other two dots
       }
       assert.equal(await p.$$eval('.pin', (e) => e.length), 0); await p.click('#s-close');

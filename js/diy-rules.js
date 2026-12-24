@@ -29,6 +29,21 @@ export function replay(raw) {
   });
 }
 
+export const SNOWS_AT = 33.8, LAPSE = 0.0117 / 3.28084; // °F: it still snows at +1 °C. °F cooler per foot of height
+/** The height (feet) above which it snows, from temperatures at one or more heights: [{feet, temp}]. One sensor, or sensors
+ *  all at about one height, use the usual cooling with height; a spread of heights sets its own rate, within reason.
+ *  A sensor more than 12 °F off the others is left out. `rate` is °F per foot. */
+export function snowLine(points) {
+  let p = points.filter((q) => q.temp !== null && q.temp !== undefined);
+  if (!p.length) return null;
+  const sea = (q) => q.temp + q.feet * LAPSE, mid = median(p.map(sea));
+  p = p.filter((q) => Math.abs(sea(q) - mid) <= 12);
+  const mean = (k) => p.reduce((s, q) => s + q[k], 0) / p.length, z = mean('feet'), t = mean('temp'), feet = p.map((q) => q.feet);
+  let rate = LAPSE;
+  if (Math.max(...feet) - Math.min(...feet) >= 1000) rate = Math.min(0.0055, Math.max(0.002, -p.reduce((s, q) => s + (q.feet - z) * (q.temp - t), 0) / p.reduce((s, q) => s + (q.feet - z) ** 2, 0)));
+  return { feet: z + (t - SNOWS_AT) / rate, rate };
+}
+
 const median = (a) => { const s = a.filter((x) => x !== null && x !== undefined).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
 /** Snow-depth readings (inches or null) with single-hour spikes removed. */
 export const steady = (depth) => depth.map((_, i) => (depth[i] === null ? null : median(depth.slice(Math.max(0, i - 2), i + 3))));

@@ -5,29 +5,30 @@ import { contains } from './avalanche.js';
 import { latToY, yToLat } from './terrain.js';
 import { cached } from './store.js';
 import { combine, fromNws, fromUsgs } from './diy-feeds.js';
-import { DAY, HOUR, WARMUP, estimate } from './diy-rules.js';
+import { DAY, HOUR, SNOWS_AT, WARMUP, estimate, snowLine, steady } from './diy-rules.js';
 
 export const MILES = 4;
 /** `ridge` (feet) is about the 85th percentile of ground height in the circle. `wind`: does the station measure it?
  *  `snow`: 'gauge' has no depth sensor but weighs rain and snow; otherwise it has snow depth.
- *  `dry`: rain and melted snow count as new snow only in hours that are freezing at ridge height.
+ *  `mid` and `top`: the middle and the highest ground in the circle. Water counts as new snow in hours when the snow line is below `top`.
  *  `parts`: several stations read as one, the snow gauge first. */
 export const DIY = [
-  { id: 'diy-moraine', name: 'Moraine', station: '1035:AK:SNTL', at: [-148.99917, 61.37727], feet: 2010, ridge: 4700, wind: true },
-  { id: 'diy-snowbird', name: 'Snowbird Glacier', station: '1334:AK:SNTLT', at: [-149.21818, 61.8531], feet: 4990, ridge: 5000, wind: true },
-  { id: 'diy-esther', name: 'Esther Island', station: '1071:AK:SNTL', at: [-148.0857, 60.798], feet: 50, ridge: 1200, wind: true },
-  { id: 'diy-cooper', name: 'Cooper Lake', station: '959:AK:SNTL', at: [-149.6936, 60.39027], feet: 1150, ridge: 3200, wind: false },
-  { id: 'diy-exit', name: 'Exit Glacier', station: '1092:AK:SNTL', at: [-149.6228, 60.18957], feet: 360, ridge: 3500, wind: true },
-  { id: 'diy-nuka', name: 'Nuka Glacier', station: '1037:AK:SNTL', at: [-150.71163, 59.69804], feet: 1230, ridge: 3800, wind: true },
-  { id: 'diy-wolverine', name: 'Wolverine Glacier', feed: 'USGS', station: 'USGS-15236895', at: [-148.9371, 60.38691], feet: 3247, ridge: 4300, wind: true, snow: 'gauge', dry: true },
-  { id: 'diy-grandview', name: 'Grandview', station: '956:AK:SNTL', at: [-149.06313, 60.60832], feet: 1070, ridge: 4000, wind: false, dry: true },
+  { id: 'diy-moraine', name: 'Moraine', station: '1035:AK:SNTL', at: [-148.99917, 61.37727], feet: 2010, ridge: 4700, mid: 3500, top: 6700, wind: true },
+  { id: 'diy-snowbird', name: 'Snowbird Glacier', station: '1334:AK:SNTLT', at: [-149.21818, 61.8531], feet: 4990, ridge: 5000, mid: 4300, top: 5900, wind: true },
+  { id: 'diy-esther', name: 'Esther Island', station: '1071:AK:SNTL', at: [-148.0857, 60.798], feet: 50, ridge: 1200, mid: 400, top: 2000, wind: true },
+  { id: 'diy-cooper', name: 'Cooper Lake', station: '959:AK:SNTL', at: [-149.6936, 60.39027], feet: 1150, ridge: 3200, mid: 1500, top: 4500, wind: false },
+  { id: 'diy-exit', name: 'Exit Glacier', station: '1092:AK:SNTL', at: [-149.6228, 60.18957], feet: 360, ridge: 3500, mid: 1900, top: 4600, wind: true },
+  { id: 'diy-nuka', name: 'Nuka Glacier', station: '1037:AK:SNTL', at: [-150.71163, 59.69804], feet: 1230, ridge: 3800, mid: 2700, top: 5000, wind: true },
+  { id: 'diy-wolverine', name: 'Wolverine Glacier', feed: 'USGS', station: 'USGS-15236895', at: [-148.9371, 60.38691], feet: 3247, ridge: 4300, mid: 2600, top: 5300, wind: true, snow: 'gauge' },
+  { id: 'diy-grandview', name: 'Grandview', station: '956:AK:SNTL', at: [-149.06313, 60.60832], feet: 1070, ridge: 4000, mid: 2700, top: 5100, wind: false },
+  // the point is the middle of its three stations; `heat` adds thermometers 10 to 15 miles off, higher up, for the snow line only
   // one area from three stations by the lake and the tunnel: no alpine wind station works within 5 miles (Tincan is 10, Sunburst 12)
-  { id: 'diy-portage', name: 'Portage and Whittier', feed: 'NWS', station: 'PATO', at: [-148.78, 60.78], feet: 95, ridge: 2900, wind: true, snow: 'gauge', dry: true, parts: [
+  { id: 'diy-portage', name: 'Portage and Whittier', feed: 'NWS', station: 'PATO', feet: 95, ridge: 3000, mid: 1600, top: 4100, wind: true, snow: 'gauge', parts: [
     { name: 'Portage Lake', station: 'PATO', at: [-148.8333, 60.7833], feet: 95 },
     { name: 'Tunnel, Portage side', station: 'WRTA2', at: [-148.8127, 60.79], feet: 115 },
     { name: 'Tunnel, Whittier side', station: 'WHLA2', at: [-148.7261, 60.7761], feet: 56 }
-  ] }
-].map((a) => { const [x, y] = a.at; return { feed: 'NRCS', ...a, diy: true, parts: a.parts?.map((q) => ({ ...q, link: `https://www.weather.gov/wrh/timeseries?site=${q.station}` })), link: a.feed === 'USGS' ? `https://waterdata.usgs.gov/monitoring-location/${a.station}/` : a.feed === 'NWS' ? `https://www.weather.gov/wrh/timeseries?site=${a.station}` : `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${a.station.split(':')[0]}`, view: [[x - 0.13, y - 0.055], [x + 0.13, y + 0.055]], bounds: [x - 0.12, y - 0.06, x + 0.12, y + 0.06] }; });
+  ], heat: [{ name: 'Grandview', station: '956:AK:SNTL', feet: 1070 }, { name: 'Mt. Alyeska', station: '1103:AK:SNTL', feet: 1500 }, { name: 'Turnagain Pass', station: '954:AK:SNTL', feet: 1860 }, { name: 'Tincan', station: '1328:AK:SNTLT', feet: 3370 }] }
+].map((a) => { const at = a.at ?? [0, 1].map((i) => a.parts.reduce((t, q) => t + q.at[i], 0) / a.parts.length), [x, y] = at; return { at, feed: 'NRCS', ...a, diy: true, parts: a.parts?.map((q) => ({ ...q, link: `https://www.weather.gov/wrh/timeseries?site=${q.station}` })), link: a.feed === 'USGS' ? `https://waterdata.usgs.gov/monitoring-location/${a.station}/` : a.feed === 'NWS' ? `https://www.weather.gov/wrh/timeseries?site=${a.station}` : `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${a.station.split(':')[0]}`, view: [[x - 0.13, y - 0.055], [x + 0.13, y + 0.055]], bounds: [x - 0.12, y - 0.06, x + 0.12, y + 0.06] }; });
 
 const KEY = 'diy-v1';
 let on = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
@@ -47,7 +48,7 @@ export const circles = (colorOf = () => ({ color: GRAY, line: PALE })) => ({ typ
 }) });
 
 const ymd = (t) => new Date(t).toISOString().slice(0, 10);
-export const stationUrl = (now) => `https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?${new URLSearchParams({ stationTriplets: DIY.filter((a) => a.feed === 'NRCS').map((a) => a.station).join(','),
+export const stationUrl = (now) => `https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?${new URLSearchParams({ stationTriplets: [...new Set(DIY.flatMap((a) => [...(a.feed === 'NRCS' ? [a.station] : []), ...(a.heat ?? []).map((q) => q.station)]))].join(','),
   elements: 'SNWD,WTEQ,PREC,TOBS,WSPDV,WSPDX', duration: 'HOURLY', beginDate: ymd(now - (WARMUP + 2) * DAY), endDate: ymd(now + DAY) })}`;
 /** The other feeds take one station a call. Neither web address changes with the time, so a saved answer can be reused. */
 export const oneUrl = (a) => (a.feed === 'USGS' ? `https://api.waterdata.usgs.gov/ogcapi/v0/collections/continuous/items?f=json&monitoring_location_id=${a.station}&time=P8D&limit=10000&skipGeometry=true&properties=time,value,parameter_code` : `https://api.weather.gov/stations/${a.station}/observations?limit=500`);
@@ -73,13 +74,30 @@ export function build(area, stations, model, now = Date.now(), trouble = {}) {
   if (noStation && noModel) return none(`${noStation} ${noModel}`);
   const seen = noStation ? -1 : last, lapse = (0.0117 * (area.ridge - area.feet)) / 3.28084, col = (k) => times.map((_, i) => finite(m?.[k]?.[i])), use = (a) => (noStation ? a.map(() => null) : a);
   const cold = col('temperature_2m'), rain = col('precipitation'), fall = col('snowfall'), ten = col('wind_speed_10m'), high = col('wind_speed_850hPa');
-  if (area.dry) for (const k of ['WTEQ', 'PREC']) { // leave out what fell as rain: count only the rise in freezing hours
+  // the snow line, hour by hour: from the thermometers, or from the model where none reported
+  const clock = (t) => new Date(t - 9 * HOUR).toISOString().slice(0, 16).replace('T', ' ');
+  const far = (area.heat ?? []).map((q) => ({ feet: q.feet, temps: new Map((stations || []).find((r) => r.stationTriplet === q.station)?.data.find((d) => d.stationElement.elementCode === 'TOBS')?.values.map((v) => [v.date, finite(v.value)]) ?? []) }));
+  const lines = times.map((t, i) => {
+    const near = row?.heat ? row.heat.map((q) => ({ feet: q.feet, temp: q.temps.get(clock(t)) ?? null })) : [{ feet: area.feet, temp: raw.TOBS[i] }], here = near.some((q) => q.temp !== null) && !noStation;
+    return (here && snowLine([...near, ...far.map((q) => ({ feet: q.feet, temp: q.temps.get(clock(t)) ?? null }))])) || snowLine([{ feet: area.ridge, temp: cold[i] }]);
+  });
+  const snows = (i) => !lines[i] || lines[i].feet <= area.top, wet = times.map((_, i) => (i > seen ? rain[i] ?? 0 : 0));
+  for (const k of ['WTEQ', 'PREC']) { // count only the rise in hours when it snowed somewhere in the circle
     let before = null, sum = 0;
-    raw[k] = raw[k].map((v, i) => { if (v === null) return null; const t = raw.TOBS[i] === null ? cold[i] : raw.TOBS[i] - lapse; if (before !== null && v > before && (t === null || t <= 33)) sum += v - before; before = v; return sum; });
+    raw[k] = raw[k].map((v, i) => { if (v === null) return null; if (before !== null && v > before) { if (i <= seen) wet[i] = Math.max(wet[i], v - before); if (snows(i)) sum += v - before; } before = v; return sum; });
   }
+  const deep = steady(raw.SNWD); // deeper snow counts as snowfall here too, for stations whose gauge missed it
+  for (let i = 0; i <= seen; i++) { if (i && deep[i] !== null && deep[i - 1] !== null && deep[i] - deep[i - 1] >= 1) wet[i] = Math.max(wet[i], (deep[i] - deep[i - 1]) / 10); wet[i] ||= rain[i] ?? 0; }
   let hours = estimate({ times, seen,
-    station: { gauge: area.snow === 'gauge', depth: use(raw.SNWD), water: [use(raw.WTEQ), use(raw.PREC)], wind: use(raw.WSPDX), temp: use(raw.TOBS.map((t) => (t === null ? null : t - lapse))) },
-    model: { temp: cold, snow: times.map((_, i) => Math.max(fall[i] ?? 0, cold[i] !== null && cold[i] <= 33 ? (rain[i] ?? 0) * 10 : 0)), wind: times.map((_, i) => (high[i] === null ? ten[i] : Math.max(high[i], ten[i] ?? 0))) } });
+    station: { gauge: area.snow === 'gauge', depth: use(raw.SNWD), water: [use(raw.WTEQ), use(raw.PREC)], wind: use(raw.WSPDX), temp: use(raw.TOBS.map((t, i) => (t === null ? null : row.heat && lines[i] ? SNOWS_AT - (area.ridge - lines[i].feet) * lines[i].rate : t - lapse))) },
+    model: { temp: cold, snow: times.map((_, i) => Math.max(fall[i] ?? 0, snows(i) ? (rain[i] ?? 0) * 10 : 0)), wind: times.map((_, i) => (high[i] === null ? ten[i] : Math.max(high[i], ten[i] ?? 0))) } });
+  for (const h of hours) { // the snow line over the same 24 hours, weighted by how much fell
+    const i = times.indexOf(h.t), fell = []; let all = 0, snow = 0;
+    for (let k = Math.max(0, i - 23); k <= i; k++) if (wet[k] > 0 && lines[k]) { fell.push([lines[k].feet, wet[k]]); all += wet[k]; if (snows(k)) snow += wet[k]; }
+    fell.sort((a, b) => a[0] - b[0]);
+    const mark = (share) => { let s = 0; for (const [f, w] of fell) { s += w; if (s >= all * share) return f; } return null; };
+    h.line = { now: lines[i]?.feet ?? null, low: mark(0.1), high: mark(0.9), snow: all ? snow / all : null };
+  }
   if (noModel) {
     if (!area.wind) return none(`${noModel} This station has no wind sensor, so it cannot give a rating alone.`);
     if (area.snow === 'gauge' && !raw.PREC.slice(Math.max(0, last - 23), last + 1).some((v) => v !== null)) return none(`${noModel} The snow gauge could not be read either, so the wind alone cannot give a rating.`);
@@ -95,7 +113,7 @@ export function build(area, stations, model, now = Date.now(), trouble = {}) {
     windFrom: (t) => { // which station gave the strongest gust in the 24 hours up to t
       const i = Math.min(times.findLastIndex((x) => x <= t), seen), from = Math.max(0, times.findLastIndex((x) => x <= t) - 23); let k = -1;
       for (let h = from; h <= i; h++) if (raw.WSPDX[h] !== null && (k < 0 || raw.WSPDX[h] > raw.WSPDX[k])) k = h;
-      return k < 0 ? null : row.source?.get(new Date(times[k] - 9 * HOUR).toISOString().slice(0, 16).replace('T', ' ')) ?? null;
+      return k < 0 ? null : row.source?.get(clock(times[k])) ?? null;
     },
     read: noStation ? null : Math.min(times[seen], now), now: noStation ? null : { depth: newest('SNWD'), temp: newest('TOBS'), wind: newest('WSPDV'), gust: newest('WSPDX') },
     gust: (t) => { const i = times.findLastIndex((x) => x <= t), g = col('wind_gusts_10m').slice(Math.max(0, i - 23), i + 1).filter((x) => x !== null); return i < 0 || !g.length ? null : Math.max(...g); },
@@ -118,7 +136,7 @@ export function loadDiy(again = false) {
       const all = [m, nrcs, ...rest];
       for (const r of all) if (r.reason) console.warn('DIY areas:', r.reason);
       failed = all.some((r) => r.reason || r.value?.silent?.length) ? failed + 1 : 0;
-      return new Map(DIY.map((a) => { const s = a.feed === 'NRCS' ? nrcs : rest[alone.indexOf(a)]; return [a.id, build(a, a.feed === 'NRCS' ? s.value : s.value && [s.value], m.value, Date.now(), { station: s.reason && reason(s.reason), model: m.reason && reason(m.reason) })]; }));
+      return new Map(DIY.map((a) => { const s = a.feed === 'NRCS' ? nrcs : rest[alone.indexOf(a)]; return [a.id, build(a, a.feed === 'NRCS' ? s.value : s.value && [s.value, ...(nrcs.value ?? [])], m.value, Date.now(), { station: s.reason && reason(s.reason), model: m.reason && reason(m.reason) })]; }));
     });
   }
   return job;

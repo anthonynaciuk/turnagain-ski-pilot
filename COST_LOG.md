@@ -118,7 +118,11 @@ About 29,000 output tokens, $2.40 and 13 minutes, including docs and push (last 
 
 About 16,000 output tokens, $0.90 and 10 minutes, including docs and push (last minute estimated). Map data: no change. Outside services: $0.
 
-**All seventeen rounds: about 564,000 output tokens, 5 hours 9 minutes, $43.30.**
+## Round 18: snow line for the DIY areas (24 December 2026 UTC)
+
+About 16,000 output tokens, $0.80 and 8 minutes, including docs and push (last minute estimated). Map data: no change. Outside services: $0.
+
+**All eighteen rounds: about 580,000 output tokens, 5 hours 17 minutes, $44.10.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

@@ -59,13 +59,14 @@ Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where th
 | Nuka Glacier | 1,230 ft | yes | 50 mi |
 | Wolverine Glacier (USGS 15236895) | 3,247 ft | yes | whole circle is outside |
 | Grandview (NRCS 956) | 1,070 ft | no | **inside** Turnagain; 60% of the circle is official |
-| Portage and Whittier (NWS PATO, WRTA2, WHLA2) | 95, 115 and 56 ft | yes | 28% of the circle is official |
+| Portage and Whittier (NWS PATO, WRTA2, WHLA2) | 95, 115 and 56 ft | yes | 34% of the circle is official |
 
-The last three were added on 24 December 2026. Wolverine and Portage have no snow-depth sensor: their gauges weigh rain and snow, and ten times the water counts as snow only in hours that are freezing at ridge height. Grandview's gauges follow the same freezing rule. 
+The last three were added on 24 December 2026. Wolverine and Portage have no snow-depth sensor: their gauges weigh rain and snow.
 
-**Portage and Whittier** is one area from three stations: snow and temperature from the Portage Lake gauge, the only working one near the lake, and the strongest gust from any of the three. The card names the station behind each number. The aim was wind from an alpine peak within 5 miles of the gauge, but none works there: the nearest are Tincan (3,370 ft, 10.2 miles) and Sunburst (3,799 ft, 11.8 miles). Ridge wind therefore comes from the model. If the gauge cannot be read, snow comes from the model too.
+**Snow line.** It snows at up to +1 °C (33.8 °F), typical for Southcentral. For each hour the app works out the height where it is that warm: from the station's own thermometer and the usual cooling with height (about 3.6 °F per 1,000 ft), or from the weather model for forecast hours. Ten times the water counts as new snow in hours when that line is below the highest ground in the circle, at every station. The card says where it snowed and where it rained. Rain on existing snow is shown but does not raise the rating.
 
-Esther Island and the other first six still count all water, rain included.
+**Portage and Whittier** is one area from three stations: snow and temperature from the Portage Lake gauge, the only working one near the lake, and the strongest gust from any of the three. The card names the station behind each number. The point and circle sit in the middle of the three. Its snow line uses all three thermometers plus four higher ones 10 to 15 miles off: Grandview, Mt. Alyeska, Turnagain Pass and Tincan (1,070 to 3,370 ft). The aim was wind from an alpine peak within 5 miles of the gauge, but none works there: the nearest are Tincan (3,370 ft, 10.2 miles) and Sunburst (3,799 ft, 11.8 miles). Ridge wind therefore comes from the model. If the gauge cannot be read, snow comes from the model too.
+
 
 Rating from the last 24 hours (`js/diy-rules.js`):
 
@@ -95,7 +96,7 @@ Rating from the last 24 hours (`js/diy-rules.js`):
 
 ## Test status (24 December 2026 UTC)
 
-- 63 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
+- 67 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
 - avalanche.org: **tested live** in the browser for all six areas (Turnagain, Summit Lake, Seward, Chugach State Park, Hatcher, Thompson). Summit Lake, Seward and Chugach State Park get ratings by elevation on forecast days, less often than Turnagain. When a center publishes only a written summary, the app shows a level only if the text states one, marked "(from text)". On 23 December 2026, 1 of 54 Alaska summaries did, so most show "Summary, no rating". The elevation cutoffs for Seward and Chugach State Park are assumed to match Turnagain's.
 - Open-Meteo: the cloud, snow, wind and five-model requests, including the 323-point one, are **untested live**. The shared address used for building was over the free daily limit, so they were tested with made-up answers in the documented format. If weather says SAMPLE on your phone, that fetch is failing.
 - DIY areas: station readings and official zone outlines **tested live** in the browser; the model half is untested live, like all Open-Meteo data here. Needs `NODE_USE_ENV_PROXY=1` for `tools/diy-check.mjs` behind a proxy.

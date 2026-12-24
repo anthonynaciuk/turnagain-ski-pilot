@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estimate, levelFrom, replay, rise, solar, steady, HOUR } from '../js/diy-rules.js';
+import { estimate, levelFrom, replay, rise, snowLine, solar, steady, HOUR } from '../js/diy-rules.js';
 import { DIY, build, diyAt, owners, turn } from '../js/diy.js';
 import { combine, fromNws, fromUsgs } from '../js/diy-feeds.js';
+import { lineText } from '../js/sheets.js';
 import { cellsIn, detailed } from '../js/regions.js';
 
 test('the owner’s table: wind by new snow', () => {
@@ -94,7 +95,7 @@ test('USGS feed: strongest gust of the hour; a wandering or emptied gauge adds n
   assert.deepEqual(list(r, 'PREC'), { '08:00': 0, '09:00': 0, '10:00': 0.1, '11:00': 0.1, '12:00': 0.3 });
 });
 const gauge = (area, tempF) => { const r = readings(now, (t) => Math.max(0, t - (now - 10 * HOUR)) / HOUR / 10); r[0].stationTriplet = area.station; const v = r[0].data[0]; v.stationElement.elementCode = 'PREC'; for (const [c, x] of [['TOBS', tempF], ['WSPDX', 28]]) r[0].data.push({ stationElement: { elementCode: c }, values: v.values.map((y) => ({ date: y.date, value: x })) }); return r; };
-test('gauge stations: water counts as snow only when it freezes at ridge height', () => {
+test('gauge stations: water counts as snow only when the snow line is below the highest ground', () => {
   const p = DIY.find((d) => d.id === 'diy-portage'), at = (t) => build(p, gauge(p, t), model(), now).at(now);
   assert.ok(Math.abs(at(34).snow.station - 10) <= 1); assert.equal(at(34).level, 2); // 34 °F by the lake is 24 °F up high
   assert.equal(at(50).snow.station, 0);
@@ -109,4 +110,24 @@ test('combined area: snow from the lake gauge, wind from whichever station blew 
   const windOnly = at([null, west, east]); assert.equal(windOnly.at(now).snow.station, null); assert.equal(windOnly.at(now).snow.used, 0);
   assert.match(at([null, west, east], null).why, /snow gauge could not be read/);
   assert.equal(combine(p, [null, null, null]), null);
+});
+test('snow line: one sensor uses the usual cooling, several set their own, and an odd one is left out', () => {
+  assert.ok(Math.abs(snowLine([{ feet: 50, temp: 33.8 }]).feet - 50) < 1);
+  assert.ok(Math.abs(snowLine([{ feet: 0, temp: 37.4 }]).feet - 1010) < 15);
+  const four = [{ feet: 100, temp: 36 }, { feet: 60, temp: 36 }, { feet: 1500, temp: 31 }, { feet: 3400, temp: 24 }];
+  const line = snowLine(four).feet; assert.ok(line > 600 && line < 900, line);
+  assert.ok(Math.abs(snowLine([...four, { feet: 1900, temp: 60 }]).feet - line) < 1);
+  assert.equal(snowLine([{ feet: 5, temp: null }]), null);
+});
+test('card wording for the snow line', () => {
+  const a = { mid: 1600 }, say = (low, high, snow = 1, now = 0) => lineText({ low, high, snow, now }, a);
+  assert.equal(say(580, 640), 'Snow above about 600 ft, rain below.'); assert.match(say(300, 900), /between 300 ft and about 900 ft/); assert.equal(say(-900, -20), 'Snow down to sea level.');
+  assert.match(say(2000, 2100), /above most of the ground/); assert.match(say(5000, 5000, 0), /rain to the top/); assert.match(say(null, null, null, 700), /No rain or snow.*700 ft/);
+});
+test('the combined point is the middle of its stations', () => {
+  const p = DIY.find((d) => d.parts); assert.ok(Math.abs(p.at[0] + 148.7907) < 1e-3 && Math.abs(p.at[1] - 60.7831) < 1e-3);
+});
+test('snow that only the depth sensor saw still counts as snowfall for the snow line', () => {
+  const h = build(a, readings(now, (t) => 30 + (t > now - 12 * HOUR ? 4 : 0)), model(), now).at(now);
+  assert.equal(h.line.snow, 1); assert.doesNotMatch(lineText(h.line, a), /No rain or snow/);
 });
