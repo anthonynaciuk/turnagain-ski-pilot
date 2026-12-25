@@ -56,10 +56,11 @@ export function dangerRose({ zone, product, sample }, size, north = false) {
 
 const observations = (region) => region && el('p', link(region.obs, 'Recent observations'), el('span.mute', ' on the center’s own site. They are not in the public feed.'));
 
-export function dangerSheet({ zone, sample, product, failed, loading, region, now = Date.now() }) {
+export function dangerSheet({ zone, sample, savedAt, product, failed, loading, region, now = Date.now() }) {
   if (sample) return openSheet(zone.name, el('div.box.bad', el('strong', 'Made-up sample'), 'avalanche.org could not be reached. Do not use this rating.'), link(region?.obs ?? Av.CENTER_URL, 'Open the avalanche center'));
   const bands = BANDS_FT[zone.id], names = bands ? bandNames(bands) : ['Below treeline', 'Treeline', 'Alpine'];
   const body = [];
+  if (savedAt) body.push(el('div.box.warn', el('strong', `Saved copy from ${dayTime(savedAt)}`), 'The forecast service could not be reached. A newer forecast may be out.'));
   if (failed) body.push(el('div.box.warn', 'The full forecast could not be loaded. Use the link below.'));
   else if (loading) body.push(el('p.mute', 'Loading the forecast…'));
   else if (!product) body.push(el('div.box.warn', el('strong', 'No forecast in the last 7 days'), 'No rating does not mean low danger.'));
@@ -86,7 +87,7 @@ export function dangerSheet({ zone, sample, product, failed, loading, region, no
 
 // ---- personal DIY areas ----
 const LAYERS_NOTE = 'It knows nothing about buried weak layers (surface hoar, facets), which cause many of the worst avalanches.';
-const CHECKED = 'Checked against 256 past days at Turnagain and Hatcher, using stations alone, the rules read lower than the avalanche center on about 2 days in 3, and two or more levels lower on about 1 in 8.';
+const CHECKED = 'Checked against 257 past days at Turnagain and Hatcher, using stations alone, the rules read lower than the avalanche center on about 6 days in 10, two levels lower on about 1 in 17, and higher on about 1 in 12.';
 const notForecast = (where = 'No avalanche center covers this ground.') => el('div.box.diy', el('strong', 'Personal DIY estimate, not a forecast'), `${where} This is one person’s rule of thumb from new snow, wind and warmth. ${LAYERS_NOTE}`);
 const diyWord = (n) => (n === 1 ? 'Low for new snow and wind only' : Av.LEVELS[n]);
 const diyChip = (n) => { const c = chip(n); c.textContent = diyWord(n); return c; };
@@ -128,7 +129,10 @@ export function diySheet({ diy: area, est, time, retry }) {
       lineNote(h, area), diyRows(h, area, est));
     const g = est.gust(time), start = Wx.alaskaMidnight(Date.now()) + 12 * HOUR, days = Array.from({ length: 6 }, (_, i) => start + i * 24 * HOUR).map((t) => [t, est.at(t)]).filter((d) => d[1]);
     if (g !== null) body.push(el('p.mute', `Model gusts reach ${Math.round(g)} mph.`));
-    body.push(el('h3', 'At noon each day'), el('div.bands', days.map(([t, d]) => el('div', el('span', at(t, { weekday: 'short', month: 'short', day: 'numeric' })), diyChip(d.level)))));
+    const past = [3, 2, 1].map((i) => { const t = start - i * 24 * HOUR, d = est.at(t); return [t, d && !(d.level === 1 && d.snow.model === null) ? d : null]; }); // a station alone never gives Low
+    body.push(el('h3', 'At noon each day'), el('div.bands', days.map(([t, d]) => el('div', el('span', at(t, { weekday: 'short', month: 'short', day: 'numeric' })), diyChip(d.level)))),
+      el('h3', 'Past three days, recalculated'), el('div.bands', { id: 'diy-past' }, past.map(([t, d]) => el('div', el('span', at(t, { weekday: 'short', month: 'short', day: 'numeric' }), d && d.snow.station === null && d.wind.station === null && el('span.mute', ' model only')), d ? diyChip(d.level) : el('span.mute', 'No data')))),
+      el('p.mute', 'At noon, worked out now from station readings and the weather model with today’s rules. Not what the app showed then, and not an official forecast.'));
   }
   if (est?.silent?.length && est.read) body.push(el('p.mute', `Not read this time: ${est.silent.join(', ')}. The other stations are used.`));
   if (est?.now && est.read) body.push(el('p.mute', `${area.parts ? `${area.parts.length - est.silent.length} stations combined` : `Station at ${area.feet.toLocaleString()} ft`}, read ${dayTime(est.read)}: ${[est.now.depth !== null && `${Math.round(est.now.depth)} in snow depth`, est.now.temp !== null && `${Math.round(est.now.temp)}°F`, area.wind && est.now.wind !== null && `wind ${Math.round(est.now.wind)}, gust ${Math.round(est.now.gust ?? est.now.wind)} mph`].filter(Boolean).join(', ')}.`));

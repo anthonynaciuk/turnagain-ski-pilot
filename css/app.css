@@ -30,6 +30,8 @@ header { position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top))
 #legend span:first-child i { border-radius: 3px 0 0 3px; }
 #legend span:last-child i { border-radius: 0 3px 3px 0; }
 #zone-legend { gap: 6px; padding: 6px 9px; align-items: center; }
+#zone-legend { flex-wrap: wrap; }
+#zone-when { color: #ffd60a; flex: 1 0 100%; width: 0; white-space: nowrap; }
 #zone-legend b { font-weight: 500; }
 #zone-legend i { width: 13px; height: 9px; border-radius: 2px; display: inline-block; }
 #zone-legend div { display: flex; gap: 2px; }

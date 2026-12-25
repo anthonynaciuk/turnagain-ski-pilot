@@ -5,7 +5,7 @@ import { contains } from './avalanche.js';
 import { latToY, yToLat } from './terrain.js';
 import { cached } from './store.js';
 import { combine, fromNws, fromUsgs } from './diy-feeds.js';
-import { DAY, HOUR, SNOWS_AT, WARMUP, estimate, snowLine, steady } from './diy-rules.js';
+import { DAY, HOUR, SNOWS_AT, WARMUP, estimate, gained, snowLine, steady } from './diy-rules.js';
 
 export const MILES = 4;
 /** `ridge` (feet) is about the 85th percentile of ground height in the circle. `wind`: does the station measure it?
@@ -84,8 +84,8 @@ export function build(area, stations, model, now = Date.now(), trouble = {}) {
   });
   const snows = (i) => !lines[i] || lines[i].feet <= area.top, wet = times.map((_, i) => (i > seen ? rain[i] ?? 0 : 0));
   for (const k of ['WTEQ', 'PREC']) { // count only the rise in hours when it snowed somewhere in the circle
-    let before = null, sum = 0;
-    raw[k] = raw[k].map((v, i) => { if (v === null) return null; if (before !== null && v > before) { if (i <= seen) wet[i] = Math.max(wet[i], v - before); if (snows(i)) sum += v - before; } before = v; return sum; });
+    let sum = 0;
+    raw[k] = gained(raw[k]).map((v, i) => { if (v === null) return null; if (i <= seen) wet[i] = Math.max(wet[i], v); if (snows(i)) sum += v; return sum; });
   }
   const deep = steady(raw.SNWD); // deeper snow counts as snowfall here too, for stations whose gauge missed it
   for (let i = 0; i <= seen; i++) { if (i && deep[i] !== null && deep[i - 1] !== null && deep[i] - deep[i - 1] >= 1) wet[i] = Math.max(wet[i], (deep[i] - deep[i - 1]) / 10); wet[i] ||= rain[i] ?? 0; }
@@ -122,7 +122,7 @@ export function build(area, stations, model, now = Date.now(), trouble = {}) {
 }
 
 const reason = (e) => (e?.status === 429 ? 'the free service’s limit is used up for now' : e?.status ? `it answered ${e.status}` : e?.name === 'TimeoutError' ? 'it took too long' : 'no connection');
-let job = null, made = 0, failed = 0;
+let job = null, each = new Map(), made = 0, failed = 0;
 /** Every area's estimate, by id. Reads both feeds again after half an hour, after a minute if one failed, or on `again`. */
 export function loadDiy(again = false) {
   if (!job || again || Date.now() - made > (failed ? 65e3 : 18e5)) {
@@ -134,24 +134,20 @@ export function loadDiy(again = false) {
       return combine(a, got.map((r) => r.value ?? null));
     });
     // one call a station, all at once: the service took 27 s for ten together and under 2 s this way (25 December 2026)
-    const snotel = () => Promise.allSettled(SNOTEL.map((id) => cached(`diy-nrcs-${id.split(':')[0]}`, stationUrl(made, [id]), 30, 360))).then((got) => {
-      const why = new Map(got.flatMap((r, i) => (r.reason ? [[SNOTEL[i], r.reason]] : [])));
-      if (why.size) console.warn('DIY areas:', [...why.keys()].join(', '), [...why.values()][0]);
-      return { rows: got.flatMap((r) => (Array.isArray(r.value) ? r.value : [])), why };
-    });
-    job = Promise.allSettled([cached('diy-model', modelUrl(), 60, 360), snotel(), ...alone.map((a) => (a.parts ? several(a) : one(a)))]).then(([m, nrcs, ...rest]) => {
-      const all = [m, nrcs, ...rest];
-      for (const r of all) if (r.reason) console.warn('DIY areas:', r.reason);
-      const snow = nrcs.value;
-      failed = snow.why.size || all.some((r) => r.reason || r.value?.silent?.length) ? failed + 1 : 0;
-      return new Map(DIY.map((a) => {
-        const s = a.feed === 'NRCS' ? { value: snow.rows, reason: snow.why.get(a.station) } : rest[alone.indexOf(a)];
-        return [a.id, build(a, a.feed === 'NRCS' ? s.value : s.value && [s.value, ...snow.rows], m.value, Date.now(), { station: s.reason && reason(s.reason), model: m.reason && reason(m.reason) })];
-      }));
-    });
+    const settle = (p) => p.then((value) => ({ value }), (e) => { console.warn('DIY areas:', e); return { reason: e }; }), rows = ({ value }) => (value ? [value].flat() : []);
+    const model = settle(cached('diy-model', modelUrl(), 60, 360)), snotel = new Map(SNOTEL.map((id) => [id, settle(cached(`diy-nrcs-${id.split(':')[0]}`, stationUrl(made, [id]), 30, 360))]));
+    let bad = false;
+    // each area is worked out as soon as its own station and the model are in
+    each = new Map(DIY.map((a) => [a.id, Promise.all([model, a.feed === 'NRCS' ? snotel.get(a.station) : settle(a.parts ? several(a) : one(a)), ...(a.heat ?? []).map((q) => snotel.get(q.station))]).then(([m, s, ...heat]) => {
+      if ([m, s, ...heat].some((r) => r.reason || r.value?.silent?.length)) bad = true;
+      return build(a, s.value && [s, ...heat].flatMap(rows), m.value, Date.now(), { station: s.reason && reason(s.reason), model: m.reason && reason(m.reason) });
+    })]));
+    job = Promise.all([...each].map(async ([id, p]) => [id, await p])).then((all) => { failed = bad ? failed + 1 : 0; return new Map(all); });
   }
   return job;
 }
+/** One area's estimate, without waiting for the others. */
+export const loadArea = (id, again = false) => { loadDiy(again); return each.get(id); };
 export const troubled = () => failed;
 
 // The light fill is a small picture: each pixel belongs to its nearest station, and official zones are left out.

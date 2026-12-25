@@ -1,5 +1,6 @@
 // Avalanche forecasts from the public avalanche.org feeds.
 // Format: https://github.com/NationalAvalancheCenter/Avalanche.org-Public-API-Docs
+import { keep, saved } from './store.js';
 const API = 'https://api.avalanche.org/v2/public';
 export const CENTER_URL = 'https://avalanche.org/';
 export const LEVELS = ['No rating', 'Low', 'Moderate', 'Considerable', 'High', 'Extreme'];
@@ -119,13 +120,20 @@ async function getJson(url) {
 }
 
 let zones;
+/** The Alaska outlines and ratings from the last visit, {json, at}, to show while the live ones load. A rating's own expiry still applies. */
+export const savedZones = () => saved('zones');
+const alaska = (fc) => ({ ...fc, features: fc.features.filter((f) => (f.properties.state ?? 'AK') === 'AK') });
+/** Live zones. If the feed fails: the last visit's, with their time in `savedAt`; without those, a made-up sample. */
 export function loadZones() {
   return (zones ??= getJson(`${API}/products/map-layer`).then((fc) => {
     if (!fc.features?.length) throw new Error('Empty zone list');
+    keep('zones', alaska(fc));
     return { fc, sample: false };
   }).catch(async (e) => {
     console.warn('Avalanche feed:', e);
     zones = null;
+    const old = await savedZones();
+    if (old) return { fc: old.json, sample: false, savedAt: old.at };
     return { fc: await getJson('data/sample-avalanche.json'), sample: true };
   }));
 }

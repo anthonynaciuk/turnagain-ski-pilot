@@ -6,6 +6,27 @@
 <meta name="theme-color" content="#0B1016">
 <title>Alaska Ski Touring Pilot</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'><path d='M1 15L7 4l3 5 2-3 5 9z' fill='none' stroke='%23FF453A' stroke-width='1.5'/></svg>">
+<link rel="preconnect" href="https://api.avalanche.org" crossorigin>
+<link rel="preconnect" href="https://wcc.sc.egov.usda.gov" crossorigin>
+<link rel="modulepreload" href="vendor/maplibre-gl.mjs">
+<link rel="modulepreload" href="vendor/maplibre-contour.mjs">
+<link rel="modulepreload" href="js/avalanche.js">
+<link rel="modulepreload" href="js/dem-fixes.js">
+<link rel="modulepreload" href="js/diy-feeds.js">
+<link rel="modulepreload" href="js/diy-rules.js">
+<link rel="modulepreload" href="js/diy.js">
+<link rel="modulepreload" href="js/dom.js">
+<link rel="modulepreload" href="js/intro.js">
+<link rel="modulepreload" href="js/landcover.js">
+<link rel="modulepreload" href="js/plan.js">
+<link rel="modulepreload" href="js/regions.js">
+<link rel="modulepreload" href="js/route.js">
+<link rel="modulepreload" href="js/safety.js">
+<link rel="modulepreload" href="js/sheets.js">
+<link rel="modulepreload" href="js/store.js">
+<link rel="modulepreload" href="js/style.js">
+<link rel="modulepreload" href="js/terrain.js">
+<link rel="modulepreload" href="js/weather.js">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -14,7 +35,7 @@
 
 <header>
   <div class="top">
-    <button id="danger" class="pill" type="button" aria-haspopup="dialog"><i></i><span>Loading…</span></button>
+    <button id="danger" class="pill" type="button" hidden aria-haspopup="dialog"><i></i><span>Loading…</span></button>
     <aside id="zone-legend" aria-label="Avalanche danger colors: low, moderate, considerable, high, extreme, no rating" hidden></aside>
     <aside id="legend" aria-label="Slope angle legend, degrees"></aside>
     <aside id="sky-legend" aria-label="Cloud legend" hidden><span><i class="clear"></i>Clear</span><span><i class="cloud"></i>Cloud</span><span><i class="wet"></i>Snow, rain</span></aside>

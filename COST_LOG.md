@@ -130,7 +130,11 @@ About 8,000 output tokens, $2.20 and 8 minutes, including docs and push (last mi
 
 About 23,000 output tokens, $3.60 and 20 minutes, including docs and push (last minute estimated). The analysis was about $2.30 of it. Outside services: $0.
 
-**All twenty rounds: about 611,000 output tokens, 5 hours 45 minutes, $49.90.**
+## Round 21: new danger grid, false-snow fix, faster opening, past three days (25 December 2026 UTC)
+
+About 40,000 output tokens, $3.20 and 17 minutes, including docs and push (last minute estimated). Outside services: $0.
+
+**All twenty-one rounds: about 651,000 output tokens, 6 hours 2 minutes, $53.10.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

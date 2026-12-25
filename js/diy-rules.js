@@ -1,12 +1,12 @@
 // Personal danger estimate for ground no avalanche center covers. The owner's own rules, from new snow, wind and
 // warmth only. It knows nothing about buried weak layers. No DOM, no fetching.
 export const HOUR = 36e5, DAY = 24 * HOUR, WARMUP = 7; // days replayed before now, so that it does not start blind
-const WIND = [25, 35, 50], SNOW = [6, 10, 16]; // mph sustained; inches in 24 hours
-const TABLE = [ // rows: wind under 25, 25, 35, 50+. columns: snow under 6, 6, 10, 16+
-  [1, 2, 3, 4],
-  [2, 2, 3, 4],
-  [2, 3, 3, 4],
-  [2, 3, 3, 4]
+const WIND = [25, 35, 50], SNOW = [1, 6, 10, 16]; // mph, the strongest gust a station saw; inches in 24 hours
+const TABLE = [ // rows: wind under 25, 25, 35, 50+. columns: snow under 1 (none), 1, 6, 10, 16+. The owner's, 25 December 2026
+  [1, 2, 2, 3, 4],
+  [2, 2, 3, 3, 4],
+  [3, 3, 3, 4, 4],
+  [3, 3, 4, 4, 4]
 ];
 const step = (v, cuts) => cuts.filter((c) => v >= c).length, up = (n, by = 1) => Math.min(5, n + by);
 export const celsius = (f) => (f - 32) / 1.8;
@@ -47,6 +47,13 @@ export function snowLine(points) {
 const median = (a) => { const s = a.filter((x) => x !== null && x !== undefined).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
 /** Snow-depth readings (inches or null) with single-hour spikes removed. */
 export const steady = (depth) => depth.map((_, i) => (depth[i] === null ? null : median(depth.slice(Math.max(0, i - 2), i + 3))));
+/** Water added each hour (inches): only what rises above the highest reading of the 24 hours before. Pillows and gauges swing
+ *  up and down by a few tenths, and adding up every small rise turned that into inches of snow on calm days. */
+export const gained = (water) => steady(water).map((v, i, a) => {
+  if (v === null) return null;
+  const before = a.slice(Math.max(0, i - 24), i).filter((x) => x !== null);
+  return before.length ? Math.max(0, v - Math.max(...before)) : 0;
+});
 /** Largest rise in depth inside a window. Settling is ignored, so this can still read under the true snowfall. */
 export function rise(depth) {
   let low = Infinity, most = 0;
@@ -65,6 +72,7 @@ export function solar(time, dayHighF) {
 /**
  * times: hourly ms. station: {depth, water:[lists], wind, temp} and model: {snow, wind, temp} on those hours, null where missing.
  * `gauge`: a station without a depth sensor, whose water readings count alone.
+ * One step up on one sensor alone (an inch of depth, or a tenth of water) is wobble, not snow: it takes two steps, or both.
  * Station snow is the larger of the rise in depth and ten times the rise in water (snow pillow or gauge), because new
  * snow settles. Station wind should be gusts: sheltered sensors read far below the ridge (see tools/diy-check.mjs). Temperatures
  * are already moved to ridge height. `seen` is the index of the last hour the station could have reported.
@@ -76,7 +84,8 @@ export function estimate({ times, station, model, seen }) {
     const fell = past > a ? depth.slice(Math.max(0, a - 1), past + 1) : [], has = fell.some((d) => d !== null) || (!!station.gauge && past > a && water.some((w) => w.slice(a, past + 1).some((d) => d !== null)));
     const wet = has ? Math.max(0, ...water.map((w) => rise(w.slice(Math.max(0, a - 1), past + 1)))) * 10 : 0;
     const snow = { station: has ? Math.max(rise(fell), wet) : null, model: sum(a, h) };
-    snow.used = Math.max(snow.station ?? 0, sum(a, past)) + sum(Math.max(a, past + 1), h);
+    if (has && !station.gauge && rise(fell) < 1.5 && wet < 1.5 && !(rise(fell) >= 0.9 && wet >= 0.9)) snow.station = 0;
+    snow.used = Math.round((Math.max(snow.station ?? 0, sum(a, past)) + sum(Math.max(a, past + 1), h)) * 100) / 100;
     const pick = (k) => { const s = h - 23 > seen ? null : most(station[k].slice(a, past + 1)), m = most(model[k].slice(a, h + 1)); return { station: s, model: m, used: higher(s, m) }; };
     const wind = pick('wind'), temp = pick('temp');
     return { t, snow, wind, temp, raw: wind.used === null || temp.used === null ? null : levelFrom(wind.used, snow.used, temp.used) };

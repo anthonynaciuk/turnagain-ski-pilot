@@ -4,6 +4,13 @@ const NAME = 'feeds-v1';
 try { for (const k of Object.keys(localStorage)) if (/^(wx\d*|sky|pt-|diy-(nrcs|model))/.test(k)) localStorage.removeItem(k); } catch { /* storage off */ }
 const open = async () => { try { return await caches.open(NAME); } catch { return null; } }; // off in private tabs and on plain http
 
+/** Keeps `json` under `key` with the time, and gives it back as {json, at}, or null. */
+const place = (key) => new URL(`saved/${key}`, location.href).href;
+export const keep = async (key, json) => (await open())?.put(place(key), new Response(JSON.stringify(json), { headers: { 'x-at': String(Date.now()) } })).catch(() => {});
+export async function saved(key) {
+  try { const r = await (await open())?.match(place(key)); return r ? { json: await r.json(), at: +r.headers.get('x-at') } : null; } catch { return null; }
+}
+
 /** JSON from `url`, reused for `minutes`. If the feed then fails, a copy up to `stale` minutes old stands in.
  *  `pack` cuts a large answer down to what is needed before it is saved. */
 export async function cached(key, url, minutes, stale = minutes, pack = (j) => j) {

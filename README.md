@@ -72,13 +72,14 @@ The last three were added on 24 December 2026. Wolverine and Portage have no sno
 
 Rating from the last 24 hours (`js/diy-rules.js`):
 
-| Wind | Under 6 in | 6 to 10 in | 10 to 16 in | 16 in or more |
-|---|---|---|---|---|
-| Under 25 mph | Low | Moderate | Considerable | High |
-| 25 to 35 | Moderate | Moderate | Considerable | High |
-| 35 to 50 | Moderate | Considerable | Considerable | High |
-| 50 or more | Moderate | Considerable | Considerable | High |
+| Wind | None (under 1 in) | 1 to 6 in | 6 to 10 in | 10 to 16 in | 16 in or more |
+|---|---|---|---|---|---|
+| Under 25 mph | Low | Moderate | Moderate | Considerable | High |
+| 25 to 35 | Moderate | Moderate | Considerable | Considerable | High |
+| 35 to 50 | Considerable | Considerable | Considerable | High | High |
+| 50 or more | Considerable | Considerable | High | High | High |
 
+- **Sensor noise is not snow.** Water counts only when it rises above the highest reading of the 24 hours before. Before 25 December 2026 every small rise was added up, so on 317 of 617 calm station-days last winter (net gain under half an inch) the stations read an inch of new snow or more; now 11. On storm days 97% of the snow is still counted. One inch of depth alone, or 0.1 in of water alone, does not count either: it takes two steps, or both sensors.
 - Up one level at 3 °C or warmer, or at 0 °C or warmer with wind of 35 mph and 6 in of new snow together. From March 1 to October 1, south and southwest go up one more on days forecast to reach freezing.
 - Each quiet 24 hours drops it one level. The last eight days are replayed to get there.
 - Inputs are the higher of the station and the weather model. Station wind is the **gust**: sheltered sensors read far below the ridge. Station snow is the larger of the rise in depth and ten times the rise in water. Model wind is at about 4,800 ft. Temperatures are moved to ridge height.
@@ -91,14 +92,18 @@ Rating from the last 24 hours (`js/diy-rules.js`):
 
 | | Same level | Within one | DIY lower | Two or more lower | DIY higher |
 |---|---|---|---|---|---|
-| Turnagain, 168 days | 21% | 82% | 77% | 18% | 1% |
-| Hatcher, 88 days | 41% | 95% | 50% | 5% | 9% |
+| Turnagain, 169 days | 24% | 91% | 70% | 9% | 6% |
+| Hatcher, 88 days | 48% | 100% | 39% | 0% | 14% |
 
-**It runs low.** On the 16 days Turnagain was rated High, these rules said Moderate on 9, Considerable on 5 and High on 2. Persistent weak layers and wind the sensors miss are the likely reasons. In the app the model wind should lift it somewhat; that has not been measured.
+**It still runs low.** The grid before 25 December 2026 read two or more levels lower on 18% of Turnagain days; now 9%. On the 16 days Turnagain was rated High, these rules say Moderate on 1, Considerable on 11, High on 3 and Extreme on 1. Most misses are calm days with no new snow, where the center said Moderate or more: 89 of 104 at Turnagain. Persistent weak layers and wind the sensors miss are the likely reasons. In the app the model wind should lift it somewhat; that has not been measured.
 
-## Test status (24 December 2026 UTC)
+**Past three days** on each card are worked out again from the same readings and model with today's rules, at noon. They are not what the app showed then. They need no extra download.
 
-- 68 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
+**Opening.** The danger areas draw before the terrain: official outlines and ratings from the last visit at once, marked "Saved" with their time, then the live ones; an expired rating is gray. Each DIY area is colored as soon as its own station and the model are in. Clouds, snow and wind load after that.
+
+## Test status (25 December 2026 UTC)
+
+- 70 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
 - avalanche.org: **tested live** in the browser for all six areas (Turnagain, Summit Lake, Seward, Chugach State Park, Hatcher, Thompson). Summit Lake, Seward and Chugach State Park get ratings by elevation on forecast days, less often than Turnagain. When a center publishes only a written summary, the app shows a level only if the text states one, marked "(from text)". On 23 December 2026, 1 of 54 Alaska summaries did, so most show "Summary, no rating". The elevation cutoffs for Seward and Chugach State Park are assumed to match Turnagain's.
 - Open-Meteo: the cloud, snow, wind and five-model requests, including the 323-point one, are **untested live**. The shared address used for building was over the free daily limit, so they were tested with made-up answers in the documented format. If weather says SAMPLE on your phone, that fetch is failing.
 - DIY areas: station readings and official zone outlines **tested live** in the browser; the model half is untested live, like all Open-Meteo data here. Needs `NODE_USE_ENV_PROXY=1` for `tools/diy-check.mjs` behind a proxy.

@@ -49,7 +49,8 @@ map.once('idle', () => document.querySelector('.maplibregl-ctrl-attrib')?.classL
 map.on('error', (e) => console.warn('Map:', e.error?.message ?? e));
 fillLegend($('legend'));
 map.once('style.load', () => addSymbols(map));
-const loaded = new Promise((ok) => map.once('load', ok));
+const styled = new Promise((ok) => map.once('style.load', ok)), loaded = new Promise((ok) => map.once('load', ok)); // 'load' waits for the terrain; the danger areas do not
+let areasUp; const areasShown = Promise.race([new Promise((ok) => { areasUp = ok; }), new Promise((ok) => setTimeout(ok, 3000))]); // weather loads after them
 $('s-close').onclick = () => $('sheet').close();
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').close(); });
 
@@ -95,7 +96,7 @@ async function showForest(c) {
 let zoneJob = 0, sheetFor = null;
 $('sheet').addEventListener('close', () => { sheetFor = null; });
 async function loadDanger() {
-  const { fc, sample } = await Av.loadZones(), region = regionAt(...center())?.zone;
+  const { fc, sample, savedAt } = await Av.loadZones(), region = regionAt(...center())?.zone;
   // An official zone always wins. Without the live outlines the app cannot tell, so there is no DIY rating either.
   const own = !sample && !Av.zoneOn(fc, center(), region) ? Diy.diyAt(...center()) : undefined;
   const f = own ? null : Av.pickZone(fc, center(), region), id = f ? +f.id : null;
@@ -105,11 +106,11 @@ async function loadDanger() {
     if (danger?.diy !== own) danger = { zone: null, diy: own };
     showDanger();
     showFlags();
-    const est = (await Diy.loadDiy()).get(own.id);
+    const est = (await Diy.loadArea(own.id));
     if (job === zoneJob) { danger.est = est; showDanger(); if ($('sheet').open && sheetFor === danger) Sheets.diySheet({ ...danger, time: picked(), retry: () => showOwn(own, true) }); }
     return;
   }
-  danger = f ? { zone: Av.readZone(f), sample, region: REGIONS.find((r) => r.center === f.properties.center_id) } : { zone: null };
+  danger = f ? { zone: Av.readZone(f), sample, savedAt, region: REGIONS.find((r) => r.center === f.properties.center_id) } : { zone: null };
   showDanger();
   showFlags();
   if (!f || sample) return;
@@ -120,6 +121,7 @@ async function loadDanger() {
   if (job === zoneJob) { showDanger(); showFlags(); }
   if ($('sheet').open && sheetFor === mine) Sheets.dangerSheet(mine); // opened before the forecast arrived
 }
+const savedText = (t) => new Date(t).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', hour: 'numeric', minute: '2-digit' });
 function showDanger() {
   const { zone: z, sample, product } = danger, pill = $('danger'), [icon, text] = pill.children;
   const { loading } = danger;
@@ -136,6 +138,7 @@ function showDanger() {
     if (z.fromText) { status += ' (from text)'; full += ', read from the written summary'; }
     if (z.warning && !sample) { status += ' · Avalanche warning'; full += ', avalanche warning'; }
   }
+  if (z && danger.savedAt) { status += ` · saved ${savedText(danger.savedAt)}`; full += `, saved ${savedText(danger.savedAt)}, no connection to the forecast service`; }
   text.textContent = status;
   pill.setAttribute('aria-label', full);
   pill.classList.toggle('diy', !!danger.diy);
@@ -202,10 +205,10 @@ function showSky() {
   src.play(); src.pause();
 }
 if (Diy.isOn()) Diy.loadDiy(); // first in line: it is small, and the big grids can use up the free limit
-const wideWeather = Wx.loadSky(MAP_BOUNDS, [...REGIONS, ...Diy.DIY].map(middle)) /* always all of them, so that the DIY switch costs no new weather */;
+const wideWeather = areasShown.then(() => Wx.loadSky(MAP_BOUNDS, [...REGIONS, ...Diy.DIY].map(middle))) /* always all of them, so that the DIY switch costs no new weather */;
 wideWeather.then(async (s) => { await loaded; sky = s; showWeather(); });
 const goRegional = () => map.fitBounds(everywhere, { duration: 0, padding: around });
-const weather = Wx.loadGrid(AREA);
+const weather = areasShown.then(() => Wx.loadGrid(AREA));
 async function startWeather() {
   const g = await weather;
   await loaded;
@@ -266,25 +269,39 @@ function arrive() {
 }
 
 // ---- official forecast zones, colored by danger, while zoomed out ----
-let outlines = null, asked = false;
+let outlines = null, asked = false, savedAt = null, checking = true;
 const CENTERS = new Set(REGIONS.map((r) => r.center));
-$('zone-legend').append(el('b', 'Danger'), el('div', Av.COLORS.slice(1).map((c, i) => { const e = el('i'); e.style.background = c; if (i === 4) e.style.outline = '1px solid #fff'; return e; })), (() => { const e = el('i'); e.style.background = Av.COLORS[0]; return e; })(), 'none');
+$('zone-legend').append(el('b', 'Danger'), el('div', Av.COLORS.slice(1).map((c, i) => { const e = el('i'); e.style.background = c; if (i === 4) e.style.outline = '1px solid #fff'; return e; })), (() => { const e = el('i'); e.style.background = Av.COLORS[0]; return e; })(), 'none', el('span', { id: 'zone-when', hidden: true }));
 function paintZones() {
   const on = regional() && !!outlines;
   $('zone-legend').hidden = !on && !(regional() && Diy.isOn());
-  if (!on) return;
+  $('zone-when').hidden = !on || !savedAt;
+  if (savedAt) $('zone-when').textContent = `Saved ${savedText(savedAt)}, ${checking ? 'updating…' : 'could not update'}`;
+  if (!on || !map.getSource('zones')) return;
   map.getSource('zones').setData({ type: 'FeatureCollection', features: outlines.map(({ f, zone, product }) => {
     const n = Av.levelAt(zone, product, picked());
     return { type: 'Feature', properties: { id: zone.id, level: n, color: Av.COLORS[n], line: n === 5 ? '#fff' : n ? Av.COLORS[n] : '#dfe6ec' }, geometry: f.geometry };
   }) });
+  areasUp();
 }
+const outlined = (fc) => { const all = fc.features.filter((f) => f.geometry && CENTERS.has(f.properties.center_id)).map((f) => ({ f, zone: Av.readZone(f) })); return all.length ? all : null; };
+/** Before the live answer: the last visit's outlines and ratings, marked with their time. Expired ratings are gray. */
+Av.savedZones().then(async (old) => {
+  await styled;
+  if (!old || !checking) return;
+  outlines = outlined(old.json); savedAt = old.at;
+  paintZones();
+  ground(old.json);
+}).catch((e) => console.warn('Saved zones:', e));
 /** Outlines and overall ratings come in one file. The full forecasts add the next-day outlook and levels given in words. */
 async function loadOutlines() {
-  const { fc, sample } = await Av.loadZones();
+  const { fc, sample, savedAt: old } = await Av.loadZones();
+  checking = false;
+  if (old) asked = false;
   if (sample) { asked = false; return; } // never color the map from made-up ratings; try again on the next move
-  outlines = fc.features.filter((f) => f.geometry && CENTERS.has(f.properties.center_id)).map((f) => ({ f, zone: Av.readZone(f) }));
-  if (!outlines.length) { outlines = null; return; }
-  await loaded;
+  outlines = outlined(fc); savedAt = old ?? null;
+  if (!outlines) return;
+  await styled;
   paintZones();
   await Promise.all(outlines.map(async (o) => {
     try { o.product = await Av.loadProduct(o.zone.center, o.zone.id); o.zone = Av.withText(o.zone, o.product); } catch (e) { console.warn('Forecast zone:', e); }
@@ -292,16 +309,23 @@ async function loadOutlines() {
   paintZones();
 }
 // The DIY areas in the same colors: the highest level on any aspect at the slider's time, gray without a rating.
-let own = null, estimates = null, painted = '', again = 0;
-async function loadOwn() {
-  const { fc, sample } = await Av.loadZones(), all = await Diy.loadDiy();
-  await loaded;
-  if (!sample) markOfficial(fc);
-  if (!sample) own ??= Diy.owners(fc.features.filter((f) => f.geometry));
-  estimates = sample ? null : all; // without the real outlines there is no DIY rating anywhere
+let own = null, ownFrom = '', painted = '', again = 0;
+const fresh = new Map(); // the estimates so far
+/** Which ground is DIY and which is official. Until the real outlines are known (`own`), there is no DIY rating anywhere. */
+function ground(fc) {
+  const zones = fc.features.filter((f) => f.geometry && (f.properties.state ?? 'AK') === 'AK'), key = JSON.stringify(zones.map((f) => [f.id, f.geometry]));
+  markOfficial(fc);
+  if (key !== ownFrom) { ownFrom = key; own = Diy.owners(zones); painted = ''; }
   paintOwn();
+}
+async function loadOwn() {
+  const all = Diy.loadDiy(), parts = Diy.DIY.map((a) => Diy.loadArea(a.id).then((est) => { fresh.set(a.id, est); paintOwn(); })); // colored one by one, as each comes in
+  const { fc, sample } = await Av.loadZones();
+  await styled;
+  if (!sample) ground(fc);
+  await Promise.all([all, ...parts]);
   clearTimeout(again);
-  if (Diy.troubled() && Diy.troubled() < 4) again = setTimeout(() => loadOwn().then(() => { if (danger?.diy) { danger.est = estimates?.get(danger.diy.id); showDanger(); } }), 7e4); // the limit is per minute
+  if (Diy.troubled() && Diy.troubled() < 4) again = setTimeout(() => loadOwn().then(() => { if (danger?.diy) { danger.est = own ? fresh.get(danger.diy.id) : undefined; showDanger(); } }), 7e4); // the limit is per minute
 }
 /** Notes which stations stand inside an official zone, so that their cards can say so. */
 const markOfficial = (fc) => { for (const a of Diy.DIY) a.official = fc.features.find((f) => f.geometry && Av.contains(f.geometry, a.at))?.properties.name; };
@@ -313,7 +337,7 @@ async function showOwn(area, again = false) {
     const { fc, sample } = await Av.loadZones();
     if (!sample) markOfficial(fc);
     if (sample) return show({ area, why: 'The map of official forecast zones could not be read, so the app cannot tell whether an official forecast covers this ground.', at: () => null });
-    const est = (await Diy.loadDiy(again)).get(area.id);
+    const est = await Diy.loadArea(area.id, again);
     show(est);
     if (danger?.diy === area) { danger.est = est; showDanger(); }
     loadOwn();
@@ -326,8 +350,8 @@ function stationAt(point, reach) {
   return Diy.DIY.filter((a) => far(a) <= reach).sort((a, b) => far(a) - far(b))[0];
 }
 function paintOwn() {
-  if (!Diy.isOn() || !own) return;
-  const level = new Map(Diy.DIY.map((a) => { const h = estimates?.get(a.id)?.at(picked()); return [a.id, h ? h.sunny : 0]; })), key = [...level.values()].join();
+  if (!Diy.isOn() || !own || !map.getSource('diy')) return;
+  const level = new Map(Diy.DIY.map((a) => { const h = fresh.get(a.id)?.at(picked()); return [a.id, h ? h.sunny : 0]; })), key = [...level.values()].join();
   if (key === painted) return;
   painted = key;
   const colorOf = (id) => { const n = level.get(id); return { level: n, color: Av.COLORS[n], line: n === 5 ? '#fff' : n ? Av.COLORS[n] : '#dfe6ec' }; };
@@ -453,6 +477,7 @@ async function computeRoute() {
 }
 
 startWeather().catch((e) => { console.warn(e); $('when').textContent = 'Weather unavailable'; });
+styled.then(showZones); // the danger areas first, before the terrain is in
 loaded.then(() => {
   arrive();
   map.on('moveend', arrive);

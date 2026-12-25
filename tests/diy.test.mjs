@@ -1,22 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estimate, levelFrom, replay, rise, snowLine, solar, steady, HOUR } from '../js/diy-rules.js';
+import { estimate, gained, levelFrom, replay, rise, snowLine, solar, steady, HOUR } from '../js/diy-rules.js';
 import { DIY, build, diyAt, owners, turn } from '../js/diy.js';
 import { combine, fromNws, fromUsgs } from '../js/diy-feeds.js';
 import { lineText } from '../js/sheets.js';
 import { cellsIn, detailed } from '../js/regions.js';
 
 test('the owner’s table: wind by new snow', () => {
-  const cold = (w) => [3, 6, 10, 16].map((s) => levelFrom(w, s, 20));
-  assert.deepEqual(cold(24), [1, 2, 3, 4]);
-  assert.deepEqual(cold(25), [2, 2, 3, 4]);
-  assert.deepEqual(cold(35), [2, 3, 3, 4]);
-  assert.deepEqual(cold(50), [2, 3, 3, 4]);
+  const cold = (w) => [0.9, 1, 6, 10, 16].map((s) => levelFrom(w, s, 20));
+  assert.deepEqual(cold(24), [1, 2, 2, 3, 4]);
+  assert.deepEqual(cold(25), [2, 2, 3, 3, 4]);
+  assert.deepEqual(cold(35), [3, 3, 3, 4, 4]);
+  assert.deepEqual(cold(50), [3, 3, 4, 4, 4]);
 });
 test('warmth: nothing below freezing, wind and snow together from 0 °C, everything from 3 °C', () => {
   assert.equal(levelFrom(36, 7, 31.9), 3);
   assert.equal(levelFrom(36, 7, 32), 4);
-  assert.equal(levelFrom(36, 5, 33), 2); // needs both
+  assert.equal(levelFrom(36, 5, 33), 3); // needs both
   assert.equal(levelFrom(10, 0, 37.5), 2);
   assert.equal(levelFrom(10, 20, 38), 5);
 });
@@ -25,6 +25,17 @@ test('a level holds, then drops one step per quiet 24 hours', () => {
   assert.equal(out[23], 4);
   assert.deepEqual([out[24], out[47], out[48], out[71], out[72], out[103]], [3, 3, 2, 2, 1, 1]);
   assert.equal(replay([4, 1, 1, 3, 1])[3], 3);
+});
+test('water readings that swing up and down add no snow; a storm still counts, once', () => {
+  const sum = (a) => gained(a).reduce((s, x) => s + (x ?? 0), 0), swing = Array.from({ length: 96 }, (_, i) => 10 + (i % 12 < 6 ? 0 : 0.2));
+  assert.ok(sum(swing) < 0.21, 'one small step, not one every day');
+  assert.ok(Math.abs(sum([...swing, ...Array.from({ length: 24 }, (_, i) => 10.2 + i / 20)]) - 1.35) < 0.15);
+  assert.equal(sum([10, 10, 10, 14, 10, 10, 10]), 0);
+});
+test('one step on one sensor is wobble: it takes two steps, or both sensors', () => {
+  const times = Array.from({ length: 48 }, (_, i) => i * HOUR), flat = (v) => times.map(() => v), late = (a, b) => times.map((_, i) => (i < 36 ? a : b));
+  const used = (d, w) => estimate({ times, seen: 47, station: { depth: late(30, 30 + d), water: [late(0, w)], wind: flat(10), temp: flat(20) }, model: { snow: flat(0), wind: flat(10), temp: flat(20) } }).at(-1).snow.used;
+  assert.deepEqual([used(1, 0), used(0, 0.1), used(1, 0.1), used(2, 0)], [0, 0, 1, 2]);
 });
 test('snow depth: spikes are dropped and settling does not hide new snow', () => {
   assert.deepEqual(steady([10, 10, 60, 10, 10]), [10, 10, 10, 10, 10]);
@@ -59,7 +70,7 @@ test('station alone: never Low, only for now, and not without a wind sensor', ()
 test('the higher of station and model counts, and both are kept', () => {
   const h = build(a, readings(now, (t) => 30 + (t > now - 12 * HOUR ? 11 : 0)), model({ wind_speed_850hPa: 40 }), now).at(now);
   assert.equal(h.snow.station, 11); assert.equal(h.snow.model, 0); assert.equal(h.wind.station, null); assert.equal(h.wind.used, 40);
-  assert.equal(h.level, 3);
+  assert.equal(h.level, 4);
 });
 test('snow already on the ground is not counted twice in the forecast hours', () => {
   const e = build(a, readings(now, (t) => 30 + (t > now - 6 * HOUR ? 8 : 0)), model(), now);
@@ -99,7 +110,7 @@ test('USGS feed: strongest gust of the hour; a wandering or emptied gauge adds n
 const gauge = (area, tempF) => { const r = readings(now, (t) => Math.max(0, t - (now - 10 * HOUR)) / HOUR / 10); r[0].stationTriplet = area.station; const v = r[0].data[0]; v.stationElement.elementCode = 'PREC'; for (const [c, x] of [['TOBS', tempF], ['WSPDX', 28]]) r[0].data.push({ stationElement: { elementCode: c }, values: v.values.map((y) => ({ date: y.date, value: x })) }); return r; };
 test('gauge stations: water counts as snow only when the snow line is below the highest ground', () => {
   const p = DIY.find((d) => d.id === 'diy-portage'), at = (t) => build(p, gauge(p, t), model(), now).at(now);
-  assert.ok(Math.abs(at(34).snow.station - 10) <= 1); assert.equal(at(34).level, 2); // 34 °F by the lake is 24 °F up high
+  assert.ok(Math.abs(at(34).snow.station - 10) <= 1); assert.equal(at(34).level, 3); // 34 °F by the lake is 24 °F up high
   assert.equal(at(50).snow.station, 0);
 });
 test('combined area: snow from the lake gauge, wind from whichever station blew hardest, each one named', () => {

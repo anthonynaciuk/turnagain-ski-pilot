@@ -321,12 +321,16 @@ const scenarios = {
   async retry() { // the feed is down at first, then answers: the outlines must appear without a reload
     const p = await open({ liveDanger: true }); let down = true;
     await p.route('https://api.avalanche.org/**', (r) => (down ? r.abort() : r.continue()));
+    await p.waitForTimeout(3000); await p.evaluate(() => caches.delete('feeds-v1')); // no saved copy to stand in
     await p.reload(); await p.waitForSelector('#hour:not([disabled])');
     await p.selectOption('#region', 'all'); await p.waitForTimeout(2500);
     assert.equal(await p.isHidden('#zone-legend'), true);
     down = false;
     await p.evaluate(() => window.__map.panBy([3, 0], { duration: 0 }));
     await p.waitForFunction(() => !document.querySelector('#zone-legend').hidden, null, { timeout: 15000 });
+    down = true; await p.waitForTimeout(1500); await p.reload(); await p.waitForFunction(() => /could not update/.test(document.querySelector('#zone-when')?.textContent), null, { timeout: 30000 }); // now with a saved copy
+    await p.waitForFunction(() => window.__map.loaded()); down = false; await p.evaluate(() => window.__map.panBy([3, 0], { duration: 0 }));
+    await p.waitForFunction(() => document.querySelector('#zone-when').hidden, null, { timeout: 15000 });
     return p;
   },
   async opening() { // a new phone, then the same phone again: every area, official and DIY, zoomed out
@@ -339,9 +343,26 @@ const scenarios = {
     };
     await check(9);
     await p.waitForFunction(() => window.__map.querySourceFeatures('diy').some((f) => f.properties.level > 0), null, { timeout: 30000 }); await shot(p, 'opening');
+    await p.selectOption('#region', 'diy-moraine'); await p.waitForFunction(() => /^DIY: (?!load)/.test(document.querySelector('#danger').textContent), null, { timeout: 30000 }); await p.click('#danger'); await p.waitForSelector('#diy-past');
+    assert.equal(await p.locator('#diy-past > div').count(), 3); assert.match(await sheet(p), /PAST THREE DAYS, RECALCULATED|Past three days, recalculated/); await p.locator('#diy-past').scrollIntoViewIfNeeded(); await shot(p, 'past'); console.log('past days', (await p.$eval('#diy-past', (e) => e.innerText)).replace(/\n/g, ' ')); await p.click('#s-close');
     await p.selectOption('#region', 'hatcher'); await p.waitForTimeout(800); await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await check(9); // not the last spot
     await p.click('#b-diy'); await p.click('#diy-flip'); await p.waitForTimeout(500); await p.waitForSelector('#hour:not([disabled])'); await check(0);
     await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await check(0); await shot(p, 'opening-off'); // off stays off
+    return p;
+  },
+  async reopen() { // the last visit's ratings show at once with their time, then the live ones; a saved rating that has expired is gray
+    const p = await open({ liveDanger: true, diy: true, home: true }), note = () => p.$eval('#zone-when', (e) => (e.hidden ? '' : e.textContent)), levels = () => p.evaluate(() => Object.fromEntries(window.__map.querySourceFeatures('zones').map((f) => [f.properties.id, f.properties.level])));
+    const ready = () => p.waitForFunction(() => window.__map?.getSource('zones') && window.__map.querySourceFeatures('zones').length > 0, null, { timeout: 30000 });
+    await ready(); await settle(p); assert.equal(await note(), '');
+    let mode = 'slow', go; const held = new Promise((r) => { go = r; });
+    await p.route('https://api.avalanche.org/**', async (r) => { if (mode === 'slow') await held; return mode === 'off' ? r.abort() : r.fallback(); });
+    await p.reload(); await ready(); assert.match(await note(), /^Saved .*updating/); await shot(p, 'reopen-saved');
+    go(); mode = 'on'; await p.waitForFunction(() => document.querySelector('#zone-when').hidden, null, { timeout: 30000 });
+    mode = 'off'; await p.reload(); await ready(); await p.waitForFunction(() => /could not update/.test(document.querySelector('#zone-when').textContent), null, { timeout: 30000 });
+    await p.selectOption('#region', 'turnagain'); await p.waitForFunction(() => / · saved /.test(document.querySelector('#danger').textContent)); await p.click('#danger');
+    assert.match(await sheet(p), /Saved copy/); await shot(p, 'reopen-off'); await p.click('#s-close');
+    await p.evaluate(async () => { const c = await caches.open('feeds-v1'), u = new URL('saved/zones', location.href).href, j = await (await c.match(u)).json(); for (const f of j.features) Object.assign(f.properties, { danger_level: 4, end_date: '2026-12-01T00:00:00' }); await c.put(u, new Response(JSON.stringify(j), { headers: { 'x-at': String(Date.now() - 9e8) } })); });
+    await p.reload(); await ready(); await settle(p); assert.ok(Object.values(await levels()).every((n) => n === 0), 'expired is gray');
     return p;
   },
   async broken() { // each DIY source failing, alone and together, on an Android-sized page
