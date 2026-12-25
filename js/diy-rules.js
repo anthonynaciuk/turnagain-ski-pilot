@@ -18,14 +18,19 @@ export function levelFrom(wind, snow, tempF) {
   return c >= 0 && wind >= 35 && snow >= 6 ? up(n) : n;
 }
 
-/** Hour by hour: a level holds until 24 hours pass without its criteria, then drops one step per quiet 24 hours.
- *  The inputs already look back 24 hours, so the first drop comes as soon as they fall below the level. */
-export function replay(raw) {
-  let level = raw[0], dropped = -Infinity;
+const KEEP = 0.845; // of the score, each day after
+/** Hour by hour, the higher of the grid now and what is left of earlier days (the owner's rule, 25 December 2026).
+ *  Considerable and up keep 84.5% of their score a day, halves rounding up: 16 in fades to Low on day 6, 12 in on day 5.
+ *  Moderate is gone the next day, except that each extra day in a row with new snow holds it one day longer.
+ *  The grid already looks back 24 hours, so day 1 starts in the first hour it reads lower. */
+export function replay(raw, snow = []) {
+  const last = new Map(); let run = 0, hold = -1;
   return raw.map((n, h) => {
-    if (n >= level) level = n;
-    else if (h - dropped >= 24) { level -= 1; dropped = h; }
-    return level;
+    run = snow[h] >= SNOW[0] ? run + 1 : 0;
+    if (n >= 3) last.set(n, h);
+    if (n === 2) hold = Math.max(hold, h + 24 * Math.max(0, Math.floor(run / 24) - 1));
+    const left = [...last].map(([v, at]) => Math.floor(v * KEEP ** Math.ceil((h - at) / 24) + 0.5));
+    return Math.max(n, h <= hold ? 2 : 1, ...left);
   });
 }
 
@@ -90,7 +95,7 @@ export function estimate({ times, station, model, seen }) {
     const wind = pick('wind'), temp = pick('temp');
     return { t, snow, wind, temp, raw: wind.used === null || temp.used === null ? null : levelFrom(wind.used, snow.used, temp.used) };
   });
-  const ok = hours.filter((x) => x.raw !== null), levels = replay(ok.map((x) => x.raw));
+  const ok = hours.filter((x) => x.raw !== null), levels = replay(ok.map((x) => x.raw), ok.map((x) => x.snow.used));
   ok.forEach((x, i) => { x.level = levels[i]; });
   const day = (t) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Anchorage', dateStyle: 'short' }).format(t), highs = new Map();
   times.forEach((t, h) => highs.set(day(t), higher(highs.get(day(t)) ?? null, model.temp[h] ?? null)));

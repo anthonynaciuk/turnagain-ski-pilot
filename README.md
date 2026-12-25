@@ -81,7 +81,16 @@ Rating from the last 24 hours (`js/diy-rules.js`):
 
 - **Sensor noise is not snow.** Water counts only when it rises above the highest reading of the 24 hours before. Before 25 December 2026 every small rise was added up, so on 317 of 617 calm station-days last winter (net gain under half an inch) the stations read an inch of new snow or more; now 11. On storm days 97% of the snow is still counted. One inch of depth alone, or 0.1 in of water alone, does not count either: it takes two steps, or both sensors.
 - Up one level at 3 °C or warmer, or at 0 °C or warmer with wind of 35 mph and 6 in of new snow together. From March 1 to October 1, south and southwest go up one more on days forecast to reach freezing.
-- Each quiet 24 hours drops it one level. The last eight days are replayed to get there.
+- **Fade.** Low to High score 1 to 4. A Considerable or High day keeps 84.5% of its score each day after, halves rounding up. A Moderate day is Low the next day, but each extra day in a row with new snow holds it one day longer. The card shows the higher of the grid now and what is left. Extreme (from the warmth step) fades the same way. The last eight days are replayed to get there, so older storms do not count.
+
+| Storm, then quiet days | Storm day | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|---|
+| 16 in, calm or 50 mph | High | Cons | Cons | Mod | Mod | Mod | Low |
+| 12 in calm; 3 in at 40 mph; no snow at 55 mph | Cons | Cons | Mod | Mod | Mod | Low | Low |
+| 3 in, calm | Mod | Low | Low | Low | Low | Low | Low |
+| 3 in a day for three days, calm | Mod | Mod | Mod | Mod | Mod | Low | Low |
+| 16 in and 50 mph, then 40 mph on day 3 | High | Cons | Cons | Cons | Cons | Mod | Mod |
+
 - Inputs are the higher of the station and the weather model. Station wind is the **gust**: sheltered sensors read far below the ridge. Station snow is the larger of the rise in depth and ten times the rise in water. Model wind is at about 4,800 ft. Temperatures are moved to ridge height.
 - Tap a station's dot, ring or name to open its card.
 - An official zone always wins inside a circle.
@@ -92,10 +101,10 @@ Rating from the last 24 hours (`js/diy-rules.js`):
 
 | | Same level | Within one | DIY lower | Two or more lower | DIY higher |
 |---|---|---|---|---|---|
-| Turnagain, 169 days | 24% | 91% | 70% | 9% | 6% |
-| Hatcher, 88 days | 48% | 100% | 39% | 0% | 14% |
+| Turnagain, 169 days | 33% | 96% | 57% | 4% | 9% |
+| Hatcher, 88 days | 59% | 100% | 26% | 0% | 15% |
 
-**It still runs low.** The grid before 25 December 2026 read two or more levels lower on 18% of Turnagain days; now 9%. On the 16 days Turnagain was rated High, these rules say Moderate on 1, Considerable on 11, High on 3 and Extreme on 1. Most misses are calm days with no new snow, where the center said Moderate or more: 89 of 104 at Turnagain. Persistent weak layers and wind the sensors miss are the likely reasons. In the app the model wind should lift it somewhat; that has not been measured.
+**It still runs low.** The rules before 25 December 2026 read two or more levels lower on 18% of Turnagain days; now 4%. On the 16 days Turnagain was rated High, these rules say Considerable on 12, High on 3 and Extreme on 1. Most misses are quiet days shown as Low. Moderate may fade too soon for Turnagain: on all 25 checked days shown as Low within three days of a Moderate, the center still said Moderate or Considerable. Persistent weak layers and wind the sensors miss are the likely reasons. In the app the model wind should lift it somewhat; that has not been measured.
 
 **Past three days** on each card are worked out again from the same readings and model with today's rules, at noon. They are not what the app showed then. They need no extra download.
 
@@ -103,7 +112,7 @@ Rating from the last 24 hours (`js/diy-rules.js`):
 
 ## Test status (25 December 2026 UTC)
 
-- 70 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
+- 77 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
 - avalanche.org: **tested live** in the browser for all six areas (Turnagain, Summit Lake, Seward, Chugach State Park, Hatcher, Thompson). Summit Lake, Seward and Chugach State Park get ratings by elevation on forecast days, less often than Turnagain. When a center publishes only a written summary, the app shows a level only if the text states one, marked "(from text)". On 23 December 2026, 1 of 54 Alaska summaries did, so most show "Summary, no rating". The elevation cutoffs for Seward and Chugach State Park are assumed to match Turnagain's.
 - Open-Meteo: the cloud, snow, wind and five-model requests, including the 323-point one, are **untested live**. The shared address used for building was over the free daily limit, so they were tested with made-up answers in the documented format. If weather says SAMPLE on your phone, that fetch is failing.
 - DIY areas: station readings and official zone outlines **tested live** in the browser; the model half is untested live, like all Open-Meteo data here. Needs `NODE_USE_ENV_PROXY=1` for `tools/diy-check.mjs` behind a proxy.

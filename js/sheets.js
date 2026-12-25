@@ -87,7 +87,7 @@ export function dangerSheet({ zone, sample, savedAt, product, failed, loading, r
 
 // ---- personal DIY areas ----
 const LAYERS_NOTE = 'It knows nothing about buried weak layers (surface hoar, facets), which cause many of the worst avalanches.';
-const CHECKED = 'Checked against 257 past days at Turnagain and Hatcher, using stations alone, the rules read lower than the avalanche center on about 6 days in 10, two levels lower on about 1 in 17, and higher on about 1 in 12.';
+const CHECKED = 'Checked against 257 past days at Turnagain and Hatcher, using stations alone, the rules read lower than the avalanche center on almost half the days, two levels lower on about 1 in 40, and higher on about 1 in 9.';
 const notForecast = (where = 'No avalanche center covers this ground.') => el('div.box.diy', el('strong', 'Personal DIY estimate, not a forecast'), `${where} This is one person’s rule of thumb from new snow, wind and warmth. ${LAYERS_NOTE}`);
 const diyWord = (n) => (n === 1 ? 'Low for new snow and wind only' : Av.LEVELS[n]);
 const diyChip = (n) => { const c = chip(n); c.textContent = diyWord(n); return c; };
@@ -125,7 +125,7 @@ export function diySheet({ diy: area, est, time, retry }) {
   else {
     body.push(el('p.mute', `For ${dayTime(time)}. ${est.read && time > est.read + HOUR ? 'After the last station reading, so partly or fully weather forecast. ' : ''}Move the slider to change it.`),
       el('div.prob', diyRose(h, 92, true), el('div.bands', el('div', el('span', 'Estimate'), diyChip(h.level)))), sunNote(h),
-      h.level > h.raw && el('p.mute', `The last 24 hours alone would give ${Av.LEVELS[h.raw]}. The level drops one step per quiet day.`),
+      h.level > h.raw && el('p.mute', `The last 24 hours alone would give ${Av.LEVELS[h.raw]}. The rest is left over from earlier days: bigger storms take longer to fade.`),
       lineNote(h, area), diyRows(h, area, est));
     const g = est.gust(time), start = Wx.alaskaMidnight(Date.now()) + 12 * HOUR, days = Array.from({ length: 6 }, (_, i) => start + i * 24 * HOUR).map((t) => [t, est.at(t)]).filter((d) => d[1]);
     if (g !== null) body.push(el('p.mute', `Model gusts reach ${Math.round(g)} mph.`));

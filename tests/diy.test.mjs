@@ -20,11 +20,23 @@ test('warmth: nothing below freezing, wind and snow together from 0 °C, everyth
   assert.equal(levelFrom(10, 0, 37.5), 2);
   assert.equal(levelFrom(10, 20, 38), 5);
 });
-test('a level holds, then drops one step per quiet 24 hours', () => {
-  const raw = [...Array(24).fill(4), ...Array(80).fill(1)], out = replay(raw);
-  assert.equal(out[23], 4);
-  assert.deepEqual([out[24], out[47], out[48], out[71], out[72], out[103]], [3, 3, 2, 2, 1, 1]);
-  assert.equal(replay([4, 1, 1, 3, 1])[3], 3);
+// The owner's eight test storms: [inches, mph] on the storm day, then days 1 to 6. L M C H.
+const STORMS = [
+  ['16 in, 50 mph', [[16, 50]], 'HCCMMML'],
+  ['16 in, calm', [[16, 10]], 'HCCMMML'],
+  ['12 in, calm', [[12, 10]], 'CCMMMLL'],
+  ['3 in, 40 mph', [[3, 40]], 'CCMMMLL'],
+  ['no snow, 55 mph', [[0, 55]], 'CCMMMLL'],
+  ['3 in, calm', [[3, 10]], 'MLLLLLL'],
+  ['3 in a day for three days, calm', [[3, 10], [3, 10], [3, 10]], 'MMMMMLL'],
+  ['16 in and 50 mph, then 40 mph on day 3', [[16, 50], [0, 10], [0, 10], [0, 40]], 'HCCCCMM']
+];
+for (const [k, [name, days, want]] of STORMS.entries()) test(`storm ${k + 1}: ${name}`, () => {
+  for (const hoursOfSnow of [1, 12, 24]) { // all at once, over half a day, over the whole day
+    const times = Array.from({ length: 9 * 24 }, (_, i) => i * HOUR), on = (i) => days[Math.floor(i / 24) - 2] ?? [0, 10], none = times.map(() => null);
+    const out = estimate({ times, seen: -1, station: { depth: none, wind: none, temp: none }, model: { snow: times.map((_, i) => (i % 24 < hoursOfSnow ? on(i)[0] / hoursOfSnow : 0)), wind: times.map((_, i) => on(i)[1]), temp: times.map(() => 15) } });
+    assert.equal(Array.from({ length: 7 }, (_, d) => ' LMCHE'[out[(d + 3) * 24 - 1].level]).join(''), want, `${hoursOfSnow} h of snow a day`);
+  }
 });
 test('water readings that swing up and down add no snow; a storm still counts, once', () => {
   const sum = (a) => gained(a).reduce((s, x) => s + (x ?? 0), 0), swing = Array.from({ length: 96 }, (_, i) => 10 + (i % 12 < 6 ? 0 : 0.2));
