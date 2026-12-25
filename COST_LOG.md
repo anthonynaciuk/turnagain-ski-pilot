@@ -142,7 +142,11 @@ About 12,000 output tokens, $0.70 and 9 minutes, including docs and push (last m
 
 About 19,000 output tokens, $1.40 and 9 minutes, including docs and push (last minute estimated). Outside services: $0.
 
-**All twenty-three rounds: about 682,000 output tokens, 6 hours 20 minutes, $55.20.**
+## Round 24: Moderate held a day longer, 3-mile DIY circles (25 December 2026 UTC)
+
+About 11,000 output tokens, $1.10 and 13 minutes, including docs and push (last minute estimated). Outside services: $0.
+
+**All twenty-four rounds: about 693,000 output tokens, 6 hours 33 minutes, $56.30.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

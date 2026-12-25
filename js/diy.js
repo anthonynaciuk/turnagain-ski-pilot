@@ -1,4 +1,4 @@
-// DIY areas: a personal danger estimate in nine 4-mile circles around weather stations, on ground no avalanche center covers.
+// DIY areas: a personal danger estimate in nine 3-mile circles around weather stations, on ground no avalanche center covers.
 // On for everyone until switched off, which stays with that phone. Station readings come from the NRCS snow survey,
 // USGS and the National Weather Service, the model from Open-Meteo.
 import { contains } from './avalanche.js';
@@ -7,23 +7,23 @@ import { cached } from './store.js';
 import { combine, fromNws, fromUsgs } from './diy-feeds.js';
 import { DAY, HOUR, SNOWS_AT, WARMUP, estimate, gained, snowLine, steady } from './diy-rules.js';
 
-export const MILES = 4;
+export const MILES = 3;
 /** `ridge` (feet) is about the 85th percentile of ground height in the circle. `wind`: does the station measure it?
  *  `snow`: 'gauge' has no depth sensor but weighs rain and snow; otherwise it has snow depth.
  *  `mid` and `top`: the middle and the highest ground in the circle. Water counts as new snow in hours when the snow line is below `top`.
  *  `parts`: several stations read as one, the snow gauge first. */
 export const DIY = [
-  { id: 'diy-moraine', name: 'Moraine', station: '1035:AK:SNTL', at: [-148.99917, 61.37727], feet: 2010, ridge: 4700, mid: 3500, top: 6700, wind: true },
-  { id: 'diy-snowbird', name: 'Snowbird Glacier', station: '1334:AK:SNTLT', at: [-149.21818, 61.8531], feet: 4990, ridge: 5000, mid: 4300, top: 5900, wind: true },
+  { id: 'diy-moraine', name: 'Moraine', station: '1035:AK:SNTL', at: [-148.99917, 61.37727], feet: 2010, ridge: 4300, mid: 2900, top: 5400, wind: true },
+  { id: 'diy-snowbird', name: 'Snowbird Glacier', station: '1334:AK:SNTLT', at: [-149.21818, 61.8531], feet: 4990, ridge: 5000, mid: 4300, top: 5800, wind: true },
   { id: 'diy-esther', name: 'Esther Island', station: '1071:AK:SNTL', at: [-148.0857, 60.798], feet: 50, ridge: 1200, mid: 400, top: 2000, wind: true },
-  { id: 'diy-cooper', name: 'Cooper Lake', station: '959:AK:SNTL', at: [-149.6936, 60.39027], feet: 1150, ridge: 3200, mid: 1500, top: 4500, wind: false },
-  { id: 'diy-exit', name: 'Exit Glacier', station: '1092:AK:SNTL', at: [-149.6228, 60.18957], feet: 360, ridge: 3500, mid: 1900, top: 4600, wind: true },
-  { id: 'diy-nuka', name: 'Nuka Glacier', station: '1037:AK:SNTL', at: [-150.71163, 59.69804], feet: 1230, ridge: 3800, mid: 2700, top: 5000, wind: true },
-  { id: 'diy-wolverine', name: 'Wolverine Glacier', feed: 'USGS', station: 'USGS-15236895', at: [-148.9371, 60.38691], feet: 3247, ridge: 4300, mid: 2600, top: 5300, wind: true, snow: 'gauge' },
-  { id: 'diy-grandview', name: 'Grandview', station: '956:AK:SNTL', at: [-149.06313, 60.60832], feet: 1070, ridge: 4000, mid: 2700, top: 5100, wind: false },
+  { id: 'diy-cooper', name: 'Cooper Lake', station: '959:AK:SNTL', at: [-149.6936, 60.39027], feet: 1150, ridge: 2400, mid: 1300, top: 4600, wind: false },
+  { id: 'diy-exit', name: 'Exit Glacier', station: '1092:AK:SNTL', at: [-149.6228, 60.18957], feet: 360, ridge: 3200, mid: 1400, top: 4600, wind: true },
+  { id: 'diy-nuka', name: 'Nuka Glacier', station: '1037:AK:SNTL', at: [-150.71163, 59.69804], feet: 1230, ridge: 3600, mid: 2200, top: 4700, wind: true },
+  { id: 'diy-wolverine', name: 'Wolverine Glacier', feed: 'USGS', station: 'USGS-15236895', at: [-148.9371, 60.38691], feet: 3247, ridge: 4300, mid: 2800, top: 5000, wind: true, snow: 'gauge' },
+  { id: 'diy-grandview', name: 'Grandview', station: '956:AK:SNTL', at: [-149.06313, 60.60832], feet: 1070, ridge: 3700, mid: 2200, top: 4800, wind: false },
   // the point is the middle of its three stations; `heat` adds thermometers 10 to 15 miles off, higher up, for the snow line only
   // one area from three stations by the lake and the tunnel: no alpine wind station works within 5 miles (Tincan is 10, Sunburst 12)
-  { id: 'diy-portage', name: 'Portage and Whittier', feed: 'NWS', station: 'PATO', feet: 95, ridge: 3000, mid: 1600, top: 4100, wind: true, snow: 'gauge', parts: [
+  { id: 'diy-portage', name: 'Portage and Whittier', feed: 'NWS', station: 'PATO', feet: 95, ridge: 2500, mid: 1200, top: 3900, wind: true, snow: 'gauge', parts: [
     { name: 'Portage Lake', station: 'PATO', at: [-148.8333, 60.7833], feet: 95 },
     { name: 'Tunnel, Portage side', station: 'WRTA2', at: [-148.8127, 60.79], feet: 115 },
     { name: 'Tunnel, Whittier side', station: 'WHLA2', at: [-148.7261, 60.7761], feet: 56 }

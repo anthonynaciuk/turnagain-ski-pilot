@@ -22,7 +22,7 @@ A phone-first ski touring planner for one continuous piece of Southcentral Alask
 | Where to ski: regional clouds, 6 days | Zoomed out, all six areas at once: brown ground is clear, faint haze to solid white is thin to full cloud, blue dots to teal lines to green is light to heavy snow, gray strokes are rain, and each area is tagged Clear (under 30% cloud), Sun/Cloud (30 to 70%), Cloudy or Stormy at the slider's hour. Points are about 8 to 9 miles apart in the test area and 35 around it. The fine cloud texture is drawn, not forecast. Not shown when zoomed in |
 | Snow in the next 24 hours, and wind | Open-Meteo, hourly, 323 points across the area, kept for one hour. A blue bar on the slider shows the hours being added up; it shortens where the forecast ends. The legend marks 1, 3, 6, 10, 16 and 24 in. Colors are strong when zoomed out and lighter up close, so slope angle stays readable. The line check's snow column looks **back** 24 hours from when you pass. Wind arrows thin out as you zoom out |
 | Point forecast | ECMWF, GFS, ICON, GEM and RRFS side by side, with agree / mixed / split |
-| DIY areas (on for everyone; can be turned off) | A personal danger estimate in nine 4-mile circles around weather stations, on ground no avalanche center covers. See below |
+| DIY areas (on for everyone; can be turned off) | A personal danger estimate in nine 3-mile circles around weather stations, on ground no avalanche center covers. See below |
 | Line check | Clear sky yes or no, danger, forecast problems the line crosses, terrain flags and weather at the time on the slider |
 | Terrain flags | Avalanche slopes above, steep drop below, narrow ridge, glacier. From elevation and the map only |
 | Trip timeline | Counts back from dark: leave home, start, turn around, back at the car |
@@ -60,8 +60,8 @@ The app always opens zoomed out on every area: the avalanche centers' zones and 
 | Exit Glacier | 360 ft | yes | 1.1 mi |
 | Nuka Glacier | 1,230 ft | yes | 50 mi |
 | Wolverine Glacier (USGS 15236895) | 3,247 ft | yes | whole circle is outside |
-| Grandview (NRCS 956) | 1,070 ft | no | **inside** Turnagain; 60% of the circle is official |
-| Portage and Whittier (NWS PATO, WRTA2, WHLA2) | 95, 115 and 56 ft | yes | 34% of the circle is official |
+| Grandview (NRCS 956) | 1,070 ft | no | **inside** Turnagain; 61% of the circle is official |
+| Portage and Whittier (NWS PATO, WRTA2, WHLA2) | 95, 115 and 56 ft | yes | 31% of the circle is official |
 
 The last three were added on 24 December 2026. Wolverine and Portage have no snow-depth sensor: their gauges weigh rain and snow.
 
@@ -81,13 +81,13 @@ Rating from the last 24 hours (`js/diy-rules.js`):
 
 - **Sensor noise is not snow.** Water counts only when it rises above the highest reading of the 24 hours before. Before 25 December 2026 every small rise was added up, so on 317 of 617 calm station-days last winter (net gain under half an inch) the stations read an inch of new snow or more; now 11. On storm days 97% of the snow is still counted. One inch of depth alone, or 0.1 in of water alone, does not count either: it takes two steps, or both sensors.
 - Up one level at 3 °C or warmer, or at 0 °C or warmer with wind of 35 mph and 6 in of new snow together. From March 1 to October 1, south and southwest go up one more on days forecast to reach freezing.
-- **Fade.** Low to High score 1 to 4. A Considerable or High day keeps 84.5% of its score each day after, halves rounding up. A Moderate day is Low the next day, but each extra day in a row with new snow holds it one day longer. The card shows the higher of the grid now and what is left. Extreme (from the warmth step) fades the same way. The last eight days are replayed to get there, so older storms do not count.
+- **Fade.** Low to High score 1 to 4. A Considerable or High day keeps 84.5% of its score each day after, halves rounding up. Moderate holds through one quiet day and is Low on the second; after three or more days in a row with new snow it holds longer, one day for each day after the first. The card shows the higher of the grid now and what is left. Extreme (from the warmth step) fades the same way. The last eight days are replayed to get there, so older storms do not count.
 
 | Storm, then quiet days | Storm day | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|---|
 | 16 in, calm or 50 mph | High | Cons | Cons | Mod | Mod | Mod | Low |
 | 12 in calm; 3 in at 40 mph; no snow at 55 mph | Cons | Cons | Mod | Mod | Mod | Low | Low |
-| 3 in, calm | Mod | Low | Low | Low | Low | Low | Low |
+| 3 in, calm | Mod | Mod | Low | Low | Low | Low | Low |
 | 3 in a day for three days, calm | Mod | Mod | Mod | Mod | Mod | Low | Low |
 | 16 in and 50 mph, then 40 mph on day 3 | High | Cons | Cons | Cons | Cons | Mod | Mod |
 
@@ -95,16 +95,16 @@ Rating from the last 24 hours (`js/diy-rules.js`):
 - Tap a station's dot, ring or name to open its card.
 - An official zone always wins inside a circle.
 - If the station is over 6 hours stale, has gaps or cannot be read, the rating comes from the model alone and says so. If the model cannot be read, it comes from the station alone, for the current time only; a station alone never gives Low, and Cooper Lake and Grandview, without wind sensors, give nothing. With neither source, or without the official zone map, there is **no rating**, with the reason and a Try again button.
-- The circles are 4 miles in radius. Full ground data still reaches 15 miles around the first six stations, and covers the other three circles.
+- The circles are 3 miles in radius (4 before 25 December 2026). Ridge, middle and top heights are measured inside each circle. Full ground data still reaches 15 miles around the first six stations, and covers the other three circles.
 
 **Checked against real ratings** (`tools/diy-check.mjs`, stations only, no model, Tincan and Independence Mine against 256 rated days since November 2025):
 
 | | Same level | Within one | DIY lower | Two or more lower | DIY higher |
 |---|---|---|---|---|---|
-| Turnagain, 169 days | 33% | 96% | 57% | 4% | 9% |
-| Hatcher, 88 days | 59% | 100% | 26% | 0% | 15% |
+| Turnagain, 169 days | 37% | 98% | 53% | 2% | 9% |
+| Hatcher, 88 days | 61% | 100% | 19% | 0% | 19% |
 
-**It still runs low.** The rules before 25 December 2026 read two or more levels lower on 18% of Turnagain days; now 4%. On the 16 days Turnagain was rated High, these rules say Considerable on 12, High on 3 and Extreme on 1. Most misses are quiet days shown as Low. Moderate may fade too soon for Turnagain: on all 25 checked days shown as Low within three days of a Moderate, the center still said Moderate or Considerable. Persistent weak layers and wind the sensors miss are the likely reasons. In the app the model wind should lift it somewhat; that has not been measured.
+**It still runs low.** The rules before 25 December 2026 read two or more levels lower on 18% of Turnagain days; now 2%. On the 16 days Turnagain was rated High, these rules say Considerable on 12, High on 3 and Extreme on 1. Most misses are quiet days shown as Low. Moderate may fade too soon for Turnagain: on all 15 checked days shown as Low within three days of a Moderate, the center still said Moderate or Considerable (25 days before Moderate was held a day longer). Persistent weak layers and wind the sensors miss are the likely reasons. In the app the model wind should lift it somewhat; that has not been measured.
 
 **Past three days** on each card are worked out again from the same readings and model with today's rules, at noon. They are not what the app showed then. They need no extra download.
 

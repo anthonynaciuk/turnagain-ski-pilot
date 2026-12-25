@@ -87,7 +87,7 @@ export function dangerSheet({ zone, sample, savedAt, product, failed, loading, r
 
 // ---- personal DIY areas ----
 const LAYERS_NOTE = 'It knows nothing about buried weak layers (surface hoar, facets), which cause many of the worst avalanches.';
-const CHECKED = 'Checked against 257 past days at Turnagain and Hatcher, using stations alone, the rules read lower than the avalanche center on almost half the days, two levels lower on about 1 in 40, and higher on about 1 in 9.';
+const CHECKED = 'Checked against 257 past days at Turnagain and Hatcher, using stations alone, the rules read lower than the avalanche center on about 4 days in 10, two levels lower on about 1 in 85, and higher on about 1 in 8.';
 const notForecast = (where = 'No avalanche center covers this ground.') => el('div.box.diy', el('strong', 'Personal DIY estimate, not a forecast'), `${where} This is one person’s rule of thumb from new snow, wind and warmth. ${LAYERS_NOTE}`);
 const diyWord = (n) => (n === 1 ? 'Low for new snow and wind only' : Av.LEVELS[n]);
 const diyChip = (n) => { const c = chip(n); c.textContent = diyWord(n); return c; };

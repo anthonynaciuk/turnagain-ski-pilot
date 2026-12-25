@@ -391,7 +391,7 @@ const scenarios = {
     const p = await open({ liveDanger: true, diy: true }), card = () => p.waitForFunction(() => document.querySelector('#sheet').open && !/Loading the station/.test(document.querySelector('#s-body').textContent), null, { timeout: 20000 }).then(() => p.textContent('#s-title')), feeds = [];
     p.on('request', (r) => { if (/api\.weather\.gov|waterdata/.test(r.url())) feeds.push(r.url()); });
     await p.waitForFunction(() => window.__map.querySourceFeatures('diy').filter((f) => f.properties.level > 0).length > 5, null, { timeout: 30000 });
-    for (const [id, name, inside, at, a, b] of [['wolverine', 'Wolverine Glacier', 0, [-148.9371, 60.38691], [-148.96, 60.40], [-148.935, 60.41]], ['grandview', 'Grandview', 1, [-149.06313, 60.60832]], ['portage', 'Portage and Whittier', 0, [-148.7261, 60.7761], [-148.70, 60.765], [-148.69, 60.755]]]) {
+    for (const [id, name, inside, at, a, b] of [['wolverine', 'Wolverine Glacier', 0, [-148.9371, 60.38691], [-148.96, 60.40], [-148.935, 60.41]], ['grandview', 'Grandview', 1, [-149.06313, 60.60832]], ['portage', 'Portage and Whittier', 0, [-148.7261, 60.7761], [-148.735, 60.768], [-148.725, 60.760]]]) {
       await p.selectOption('#region', `diy-${id}`); await p.waitForTimeout(1500); await settle(p);
       if (inside) { assert.equal(await card(), `DIY · ${name}`); await p.click('#s-close'); assert.doesNotMatch(await p.textContent('#danger'), /DIY/); } else { await p.waitForFunction(() => /^DIY: (Low|Mod|Con|High|Ext)/.test(document.querySelector('#danger').textContent), null, { timeout: 20000 }); }
       await shot(p, `st-${id}`);
@@ -419,6 +419,18 @@ const scenarios = {
     await p.evaluate(() => caches.delete('feeds-v1')); await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await p.selectOption('#region', 'diy-portage');
     await p.waitForFunction(() => /^DIY: (?!load)/.test(document.querySelector('#danger').textContent), null, { timeout: 20000 }); await p.click('#danger'); await card();
     assert.match(await sheet(p), /Not read this time: Tunnel, Portage side/); assert.match(await sheet(p), /2 stations combined/);
+    return p;
+  },
+  async edges() { // every DIY circle opens its card when tapped near its edge
+    const p = await open({ liveDanger: true, diy: true });
+    await p.selectOption('#region', 'all');
+    await p.waitForFunction(() => window.__map.querySourceFeatures('zones').length > 0, null, { timeout: 30000 });
+    const spot = (at) => p.evaluate((x) => window.__map.project(x), at), card = () => p.waitForFunction(() => document.querySelector('#sheet').open && !/Loading the station/.test(document.querySelector('#s-body').textContent), null, { timeout: 15000 }).then(() => p.textContent('#s-title'));
+    for (const [name, x, y, dx, dy] of [['Moraine', -148.99917, 61.37727, 0, 1], ['Snowbird Glacier', -149.21818, 61.8531, 0, 1], ['Esther Island', -148.0857, 60.798, 0, 1], ['Cooper Lake', -149.6936, 60.39027, -1, 0], ['Exit Glacier', -149.6228, 60.18957, -1, 0], ['Nuka Glacier', -150.71163, 59.69804, 0, 1], ['Wolverine Glacier', -148.9371, 60.38691, 0, 1], ['Grandview', -149.06313, 60.60832, 1, 0], ['Portage and Whittier', -148.7907, 60.7831, 0.7, -0.7]]) { // near the edge of the circle, away from the dot
+      await p.evaluate((c) => window.__map.jumpTo({ center: c, zoom: 9.3 }), [x, y]); await p.waitForTimeout(600);
+      const q = await spot([x + (dx * 2.7) / 69.05 / Math.cos((y * Math.PI) / 180), y + (dy * 2.7) / 69.05]); await p.touchscreen.tap(q.x, q.y);
+      assert.equal(await card(), `DIY · ${name}`, 'edge of the circle'); await p.click('#s-close');
+    }
     return p;
   },
   async diy() { // real station readings and real zone outlines; the weather model is made up

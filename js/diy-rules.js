@@ -21,14 +21,15 @@ export function levelFrom(wind, snow, tempF) {
 const KEEP = 0.845; // of the score, each day after
 /** Hour by hour, the higher of the grid now and what is left of earlier days (the owner's rule, 25 December 2026).
  *  Considerable and up keep 84.5% of their score a day, halves rounding up: 16 in fades to Low on day 6, 12 in on day 5.
- *  Moderate is gone the next day, except that each extra day in a row with new snow holds it one day longer.
+ *  Moderate holds through one quiet day and is Low on the second. Three or more days of new snow in a row hold it longer:
+ *  one day for each day after the first. Any hour the grid reads Moderate or more starts the count again.
  *  The grid already looks back 24 hours, so day 1 starts in the first hour it reads lower. */
 export function replay(raw, snow = []) {
   const last = new Map(); let run = 0, hold = -1;
   return raw.map((n, h) => {
     run = snow[h] >= SNOW[0] ? run + 1 : 0;
     if (n >= 3) last.set(n, h);
-    if (n === 2) hold = Math.max(hold, h + 24 * Math.max(0, Math.floor(run / 24) - 1));
+    if (n === 2) hold = Math.max(hold, h + 24 * Math.max(1, Math.floor(run / 24) - 1));
     const left = [...last].map(([v, at]) => Math.floor(v * KEEP ** Math.ceil((h - at) / 24) + 0.5));
     return Math.max(n, h <= hold ? 2 : 1, ...left);
   });

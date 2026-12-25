@@ -27,7 +27,7 @@ const STORMS = [
   ['12 in, calm', [[12, 10]], 'CCMMMLL'],
   ['3 in, 40 mph', [[3, 40]], 'CCMMMLL'],
   ['no snow, 55 mph', [[0, 55]], 'CCMMMLL'],
-  ['3 in, calm', [[3, 10]], 'MLLLLLL'],
+  ['3 in, calm', [[3, 10]], 'MMLLLLL'],
   ['3 in a day for three days, calm', [[3, 10], [3, 10], [3, 10]], 'MMMMMLL'],
   ['16 in and 50 mph, then 40 mph on day 3', [[16, 50], [0, 10], [0, 10], [0, 40]], 'HCCCCMM']
 ];
@@ -96,7 +96,8 @@ test('circles: on unless switched off, nearest station wins, and every circle ha
   turn(true);
   for (const d of DIY) assert.equal(diyAt(...d.at), d);
   assert.equal(diyAt(-149.19, 60.73), undefined);
-  for (const { at: [x, y] } of DIY) for (let t = 0; t < 360; t += 5) for (const r of [1.5, 3, 3.95]) {
+  for (const d of DIY) assert.deepEqual([2.9, 3.1].map((r) => diyAt(d.at[0], d.at[1] - r / 69.05)?.id === d.id), [true, false], `${d.name}: 3 miles`);
+  for (const { at: [x, y] } of DIY) for (let t = 0; t < 360; t += 5) for (const r of [1.5, 2.95]) {
     const d = r / 69.05, k = (t * Math.PI) / 180; assert.ok(detailed(x + (d * Math.sin(k)) / Math.cos((y * Math.PI) / 180), y + d * Math.cos(k)), `${x} ${y} ${t}`);
   }
   // the fill: every station has pixels, and an official zone laid over one takes them away
