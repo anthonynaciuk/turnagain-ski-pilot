@@ -12,7 +12,7 @@ import { $, el } from './dom.js';
 import { ALL_VIEW, AREA, ASSUMED_BANDS, BANDS_FT, DETAIL, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, cellsIn, detailed, inArea, middle, regionAt } from './regions.js';
 import * as Diy from './diy.js';
 import { offerIntro } from './intro.js';
-import { WIND, addSymbols, buildStyle, fillLegend } from './style.js';
+import { WIND, addSymbols, buildStyle, fillLegend, tint } from './style.js';
 
 /** The places to jump to: the forecast areas, plus the personal DIY areas unless those are switched off. */
 const PLACES = Diy.isOn() ? [...REGIONS, ...Diy.DIY] : REGIONS;
@@ -22,13 +22,13 @@ const feature = (properties, type, coordinates) => ({ type: 'Feature', propertie
 const areasWith = (sky = []) => ({ type: 'FeatureCollection', features: [
   ...PLACES.map((r, i) => feature({ id: r.id, name: r.diy ? `DIY ${r.name}` : r.name, diy: r.diy ? 1 : 0, sky: sky[i] ?? '' }, 'Point', middle(r))),
   ...Object.entries(TOWNS).map(([town, at]) => feature({ town }, 'Point', at))] });
-/** Every area at once: what the app opens on, and where Clouds and "All areas" go. */
+/** Every area at once: what the app opens on (no weather layer), and where Clouds and "All areas" go. */
 const everywhere = Diy.isOn() ? [[-151.0, 59.6], ALL_VIEW[1]] : ALL_VIEW, around = { top: 100, bottom: 40, left: 58, right: Diy.isOn() ? 98 : 58 };
 
 maplibregl.addProtocol('slope', T.slopeProtocol);
 const wxCanvas = el('canvas', { width: 256, height: 256 });
 contour.workerUrl = T.fixedWorker(contour.workerUrl);
-const skyCanvas = el('canvas', { width: 512, height: 512 }), skyCorners = Wx.skyGrid(MAP_BOUNDS, []).corners;
+const wetCanvas = el('canvas', { width: 2, height: 2 }), skyCanvas = el('canvas', { width: 256, height: 256 }), skyCorners = Wx.skyGrid(MAP_BOUNDS, []).corners;
 const dem = new contour.DemSource({ url: T.TILE_URL, encoding: 'terrarium', maxzoom: 14, worker: true, cacheSize: 120, timeoutMs: 30000 });
 dem.setupMaplibre(maplibregl);
 const contourUrl = dem.contourProtocolUrl({
@@ -39,7 +39,7 @@ const contourUrl = dem.contourProtocolUrl({
 const map = new maplibregl.Map({
   container: 'map', bounds: everywhere, fitBoundsOptions: { padding: around }, maxBounds: MAP_BOUNDS, minZoom: 5.3, maxZoom: 17,
   dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
-  style: buildStyle({ bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: skyCorners, skyCanvas, skyCorners, areas: areasWith(), empty, diy: Diy.isOn() ? Diy.circles() : empty, diyCanvas: Diy.fillCanvas, diyCorners: Diy.fillCorners })
+  style: buildStyle({ wetCanvas, bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: skyCorners, skyCanvas, skyCorners, areas: areasWith(), empty, diy: Diy.isOn() ? Diy.circles() : empty, diyCanvas: Diy.fillCanvas, diyCorners: Diy.fillCorners })
 });
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
@@ -54,7 +54,7 @@ let areasUp; const areasShown = Promise.race([new Promise((ok) => { areasUp = ok
 $('s-close').onclick = () => $('sheet').close();
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').close(); });
 
-let sky = null, grid = null, danger = null, route = null, kind = 'cloud';
+let sky = null, grid = null, danger = null, route = null, kind = null; // no weather layer until one is tapped
 const center = () => { const c = map.getCenter(); return [c.lng, c.lat]; };
 const regional = () => map.getZoom() < REGIONAL;
 const skyHour = () => Math.max(0, sky.times.findLastIndex((t) => t <= picked()));
@@ -169,7 +169,7 @@ function readout() {
   if (!g) return;
   $('when').textContent = new Date(g.times[i]).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' });
   const w = atCenter(), text = w && { cloud: `${Wx.skyWord(w.cloud)} · ${Math.round(w.cloud)}% cloud`, snow: `${w.snowNext < 1 ? w.snowNext.toFixed(1) : Math.round(w.snowNext)} in snow, next ${ahead()} h`, wind: `${Wx.compass(w.dir)} ${Math.round(w.wind)}, gusts ${Math.round(w.gust)} mph` }[kind ?? 'cloud'];
-  $('wx-now').textContent = regional() ? (sky?.sample || g.sample ? 'SAMPLE clouds, not real' : 'Forecast here ›') : w ? `${g.sample || sky?.sample ? 'SAMPLE · ' : ''}${text} ›` : 'Forecast here ›';
+  $('wx-now').textContent = regional() ? (sky?.sample || g.sample ? 'SAMPLE weather, not real' : 'Forecast here ›') : w ? `${g.sample || sky?.sample ? 'SAMPLE · ' : ''}${text} ›` : 'Forecast here ›';
 }
 function showWeather() {
   if (!grid) return;
@@ -199,9 +199,21 @@ function showSky() {
   const h = skyHour();
   map.setLayoutProperty('sky', 'visibility', kind === 'cloud' ? 'visible' : 'none');
   map.getSource('areas').setData(areasWith(on ? Wx.skyAt(sky, h) : []));
-  if (!on) return;
+  tint(map, on);
+  if (!on) { map.setLayoutProperty('wet', 'visibility', 'none'); return; }
   Wx.drawSky(skyCanvas, sky, h, grid, +$('hour').value);
   const src = map.getSource('sky');
+  src.play(); src.pause();
+  showWet(h);
+}
+/** Snow dots and rain strokes keep their size on the screen, so they are drawn for the view and a margin around it, again after each move. */
+function showWet(h) {
+  const world = 512 * 2 ** map.getZoom(), box = $('map').getBoundingClientRect(), pad = 0.15, c = map.getCenter(), w = box.width * (1 + 2 * pad), tall = box.height * (1 + 2 * pad);
+  const x = ((c.lng + 180) / 360) * world - w / 2, y = (T.latToY(c.lat, 0) / 256) * world - tall / 2, lon = (px) => (px / world) * 360 - 180, lat = (py) => T.yToLat((py / world) * 256, 0);
+  const wet = Wx.drawWet(wetCanvas, sky, h, grid, +$('hour').value, { x, y, w, h: tall, world }, Math.min(2, devicePixelRatio || 1)), src = map.getSource('wet');
+  map.setLayoutProperty('wet', 'visibility', wet ? 'visible' : 'none');
+  if (!wet) return;
+  src.setCoordinates([[lon(x), lat(y)], [lon(x + w), lat(y)], [lon(x + w), lat(y + tall)], [lon(x), lat(y + tall)]]);
   src.play(); src.pause();
 }
 if (Diy.isOn()) Diy.loadDiy(); // first in line: it is small, and the big grids can use up the free limit
@@ -253,8 +265,8 @@ $('wx-now').onclick = async () => {
 const pick = $('region');
 pick.append(el('option', { value: 'all' }, 'All areas'), ...REGIONS.map((r) => el('option', { value: r.id }, r.name)), ...PLACES.filter((r) => r.diy).map((r) => el('option', { value: r.id }, `DIY · ${r.name}`)), el('option', { value: '', disabled: true, hidden: true }, 'Go to area'));
 const goTo = (r) => map.fitBounds(r.view, { duration: 0 });
-pick.onchange = () => { const r = PLACES.find((x) => x.id === pick.value); if (r) { goTo(r); if (r.official) showOwn(r); /* its own card, since the map shows the official danger there */ } else if (pick.value === 'all') { kind = 'cloud'; goRegional(); } };
-const sayRegional = () => say('Where to ski?', `${{ cloud: 'Dark is clear, white is cloud, blue is snow or rain.', snow: 'Blue to purple to pink is more snow. No color is none.', wind: 'Teal to purple is stronger gusts.' }[kind] ?? 'Outlines show avalanche danger.'} Tap the map to zoom in there.`);
+pick.onchange = () => { const r = PLACES.find((x) => x.id === pick.value); if (r) { goTo(r); if (r.official) showOwn(r); /* its own card, since the map shows the official danger there */ } else if (pick.value === 'all') goRegional(); };
+const sayRegional = () => say('Where to ski?', `${{ cloud: 'Whiter is thicker cloud. Dots are snow, blue light to green heavy. Gray strokes are rain.', snow: 'Blue to purple to pink is more snow. No color is none.', wind: 'Teal to purple is stronger gusts.' }[kind] ?? 'Outlines show avalanche danger.'} Tap the map to zoom in there.`);
 function arrive() {
   const far = regional(), at = center(), off = (q) => { const [x, y] = middle(q); return Math.hypot((x - at[0]) * 0.49, y - at[1]); };
   const r = (!far && [regionAt(...at), Diy.diyAt(...at)].filter(Boolean).sort((a, b) => off(a) - off(b))[0]) || null;

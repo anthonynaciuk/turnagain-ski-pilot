@@ -162,7 +162,10 @@ const scenarios = {
     const light = await p.evaluate(async () => { const m = window.__map, c = document.createElement('canvas'); await new Promise((ok) => { m.once('render', () => { c.width = m.getCanvas().width; c.height = m.getCanvas().height; c.getContext('2d').drawImage(m.getCanvas(), 0, 0); ok(); }); m.triggerRepaint(); });
       const k = c.width / m.getCanvas().clientWidth; return [[-148.3, 61.7], [-145.5, 60.95]].map((at) => { const q = m.project(at), d = c.getContext('2d').getImageData(q.x * k - 6, q.y * k - 6, 12, 12).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += (d[i] + d[i + 1] + d[i + 2]) / 3; return s / (d.length / 4); }); });
     console.log('brightness, cloudy and clear:', light.map(Math.round).join(' '));
-    assert.ok(light[0] > 190 && light[1] < 90);
+    assert.ok(light[0] > 190 && light[1] < 110 && light[0] - light[1] > 100);
+    const ground = () => p.evaluate(() => window.__map.getPaintProperty('bg', 'background-color')), brown = await ground();
+    await p.click('[data-wx=cloud]'); assert.notEqual(await ground(), brown, 'gray again without Clouds'); assert.equal(await p.evaluate(() => window.__map.getLayoutProperty('wet', 'visibility')), 'none');
+    await p.click('[data-wx=cloud]'); assert.equal(await ground(), brown);
     const t = await p.evaluate(() => window.__map.project([-145.72, 61.13]));
     await p.touchscreen.tap(t.x, t.y);
     await p.waitForFunction(() => document.querySelector('#region').value === 'thompson');
@@ -311,7 +314,7 @@ const scenarios = {
   async snow() { // a made-up storm, 0 to 24 in, to judge the colors
     const p = await open({ storm: true, liveDanger: true });
     await p.click('[data-wx=snow]'); await p.click('#days span:nth-child(3)'); await p.waitForTimeout(2000); await settle(p); await shot(p, 'snow-near');
-    await p.selectOption('#region', 'all'); await p.click('[data-wx=snow]'); await p.waitForTimeout(1500); await settle(p); await shot(p, 'snow-all');
+    await p.selectOption('#region', 'all'); assert.equal(await p.getAttribute('[data-wx=snow]', 'aria-pressed'), 'true', 'All areas keeps the layer'); await p.waitForTimeout(1500); await settle(p); await shot(p, 'snow-all');
     assert.equal(await p.isHidden('#ahead'), false);
     await p.click('[data-wx=wind]'); await settle(p); await shot(p, 'wind-all');
     assert.equal(await p.isHidden('#ahead') && await p.isHidden('#snow-legend'), true);
@@ -341,7 +344,8 @@ const scenarios = {
       const seen = await p.evaluate(() => { const m = window.__map, ids = (l) => [...new Set(m.queryRenderedFeatures({ layers: [l] }).map((f) => f.properties.id))]; return { zones: m.queryRenderedFeatures({ layers: ['zone-line'] }).length, dots: ids('diy-dot'), names: ids('area-name') }; });
       assert.ok(seen.zones > 0, 'official outlines'); assert.equal(seen.dots.length, dots); assert.equal(seen.names.length, 6); assert.equal(await p.locator('.pin').count(), 0);
     };
-    await check(9);
+    await check(9); assert.deepEqual(await p.$$eval('[data-wx]', (b) => b.map((x) => x.getAttribute('aria-pressed'))), ['false', 'false', 'false'], 'no weather layer at opening');
+    assert.deepEqual(await p.evaluate(() => ['sky', 'wet', 'weather'].map((l) => window.__map.getLayoutProperty(l, 'visibility'))), ['none', 'none', 'none']);
     await p.waitForFunction(() => window.__map.querySourceFeatures('diy').some((f) => f.properties.level > 0), null, { timeout: 30000 }); await shot(p, 'opening');
     await p.selectOption('#region', 'diy-moraine'); await p.waitForFunction(() => /^DIY: (?!load)/.test(document.querySelector('#danger').textContent), null, { timeout: 30000 }); await p.click('#danger'); await p.waitForSelector('#diy-past');
     assert.equal(await p.locator('#diy-past > div').count(), 3); assert.match(await sheet(p), /PAST THREE DAYS, RECALCULATED|Past three days, recalculated/); await p.locator('#diy-past').scrollIntoViewIfNeeded(); await shot(p, 'past'); console.log('past days', (await p.$eval('#diy-past', (e) => e.innerText)).replace(/\n/g, ' ')); await p.click('#s-close');

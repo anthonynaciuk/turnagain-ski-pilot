@@ -143,56 +143,69 @@ export function snowGradient(ground = [58, 61, 64]) {
 }
 const F = 96, G = F + 1;
 /** One value over the whole map on a G x G lattice: the coarse grid, with the finer one taking over in the test area. */
-function blended(key, sky, h, fine, hf) {
+function blended(far, near, sky, fine) {
   const out = new Float32Array(G * G), g = sky.geo, f = fine.geo;
   for (let y = 0, i = 0; y < G; y++) for (let x = 0; x < G; x++, i++) {
     const u = x / F, w = y / F, a = (g.W + u * (g.E - g.W) - f.W) / (f.E - f.W), b = (g.y0 + w * (g.y1 - g.y0) - f.y0) / (f.y1 - f.y0), k = smooth(clamp(Math.min(a, 1 - a, b, 1 - b) * 10));
-    out[i] = (k < 1 ? (1 - k) * interpolate(sky.v[key][h], u, w, g) : 0) + (k ? k * interpolate(fine.v[key][hf], a, b, f) : 0);
+    out[i] = (k < 1 ? (1 - k) * interpolate(far, u, w, g) : 0) + (k ? k * interpolate(near, a, b, f) : 0);
   }
   return out;
 }
 const sample = (v, x, y) => { const c = Math.min(F - 1, x | 0), r = Math.min(F - 1, y | 0), a = x - c, b = y - r, k = r * G + c; return (v[k] * (1 - a) + v[k + 1] * a) * (1 - b) + (v[k + G] * (1 - a) + v[k + G + 1] * a) * b; };
 export function drawLayer(canvas, kind, sky, h, fine, hf) {
-  const ctx = canvas.getContext('2d'), n = canvas.width, img = ctx.createImageData(n, n), { field, stops } = LAYERS[kind], v = blended(field, sky, h, fine, hf);
+  const ctx = canvas.getContext('2d'), n = canvas.width, img = ctx.createImageData(n, n), { field, stops } = LAYERS[kind], v = blended(sky.v[field][h], fine.v[field][hf], sky, fine);
   for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i += 4) img.data.set(ramp(stops, sample(v, (x / (n - 1)) * F, (y / (n - 1)) * F)), i);
   ctx.putImageData(img, 0, 0);
 }
-// Cloud texture: smooth noise in 0..1, the same at every hour so clouds do not flicker while you scrub.
-const smooth = (t) => t * t * (3 - 2 * t), clamp = (t) => Math.max(0, Math.min(1, t));
-let texture = null;
-function cloudTexture(n) {
-  if (texture?.length === n * n) return texture;
-  texture = new Float32Array(n * n);
-  let seed = 7;
-  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (const [cells, amp] of [[13, 0.42], [29, 0.3], [61, 0.18], [127, 0.1]]) {
-    const m = cells + 2, v = Float32Array.from({ length: m * m }, rand);
-    for (let y = 0, i = 0; y < n; y++) {
-      const fy = (y / n) * cells, r = fy | 0, b = smooth(fy - r);
-      for (let x = 0; x < n; x++, i++) {
-        const fx = (x / n) * cells, c = fx | 0, a = smooth(fx - c), k = r * m + c;
-        texture[i] += amp * ((v[k] * (1 - a) + v[k + 1] * a) * (1 - b) + (v[k + m] * (1 - a) + v[k + m + 1] * a) * b);
-      }
-    }
-  }
-  for (let i = 0; i < texture.length; i++) texture[i] = clamp((texture[i] - 0.5) * 1.7 + 0.5);
-  return texture;
-}
-/** Regional picture: dimmed ground is clear, bright white is cloud, blue is snow or rain. The amount comes from
- *  the forecast; the cloud texture is only drawing. Inside the test area the finer grid takes over. */
+const smooth = (t) => t * t * (3 - 2 * t), clamp = (t) => Math.max(0, Math.min(1, t)), mix = (a, b, t) => a + (b - a) * t;
+/** Cloud cover in percent to gray and opacity: a faint haze first, then soft steps up to nearly solid white. */
+const COVER = [[8, 200, 203, 205, 0], [22, 200, 203, 205, 34], [34, 198, 201, 203, 48], [46, 190, 194, 197, 98], [56, 194, 198, 201, 112], [68, 208, 211, 214, 168], [78, 214, 217, 220, 182], [90, 238, 240, 243, 230], [100, 248, 250, 252, 244]];
+export const cloudColor = (cover) => ramp(COVER, cover);
 export function drawSky(canvas, sky, h, fine, hf) {
-  const ctx = canvas.getContext('2d'), n = canvas.width, img = ctx.createImageData(n, n), d = img.data, tex = cloudTexture(n), cover = blended('cloud', sky, h, fine, hf), wet = blended('rain', sky, h, fine, hf);
-  for (let y = 0, i = 0; y < n; y++) {
-    for (let x = 0; x < n; x++, i++) {
-      const mix = (v) => sample(v, (x / n) * F, (y / n) * F);
-      const amount = mix(cover) / 100, t = tex[i], patch = smooth(clamp((t - 1.15 + 1.3 * amount) / 0.44 + 0.5));
-      const rain = clamp(mix(wet) / 0.03) * 0.9, cloud = Math.max(rain, 0.62 * smooth(clamp((amount - 0.15) / 0.62)) + 0.38 * patch * clamp(amount * 4)), white = 186 + 69 * (0.6 * t + 0.4 * cloud);
-      // white or blue cloud over a dark veil that dims the ground, so that clear and cloudy read apart at a glance
-      const veil = 0.42 * (1 - cloud), alpha = cloud * 0.96 + veil, q = (cloud * 0.96) / alpha, o = i * 4;
-      d[o] = q * (white - white * 0.68 * rain) + (1 - q) * 6; d[o + 1] = q * (white + 3 - white * 0.46 * rain) + (1 - q) * 10; d[o + 2] = q * (white + 8 + 4 * rain) + (1 - q) * 18; d[o + 3] = 255 * alpha;
-    }
-  }
+  const ctx = canvas.getContext('2d'), n = canvas.width, img = ctx.createImageData(n, n), cover = blended(sky.v.cloud[h], fine.v.cloud[hf], sky, fine);
+  for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i += 4) img.data.set(cloudColor(sample(cover, (x / n) * F, (y / n) * F)), i);
   ctx.putImageData(img, 0, 0);
+}
+/** Snow and rain at each point, millimetres of water in the three hours around `h`. The feed makes 7 cm of snow from 10 mm. */
+export function wetness({ v }, h) {
+  const hours = [h - 1, h, h + 1].map((i) => Math.max(0, Math.min(v.snow.length - 1, i))), sum = (a, p) => hours.reduce((s, i) => s + (a[i][p] ?? 0), 0);
+  const snow = v.snow[h].map((_, p) => (sum(v.snow, p) * 25.4) / 7);
+  return { snow, rain: v.rain[h].map((_, p) => Math.max(0, sum(v.rain, p) * 25.4 - snow[p])) };
+}
+const PITCH = 5, SNOW = [[0.25, 58, 128, 255, 0], [0.6, 58, 128, 255, 210], [1.6, 48, 128, 250, 255], [2.2, 14, 168, 184, 255], [5.5, 10, 160, 165, 255], [8, 24, 150, 88, 255], [12, 14, 128, 66, 255]];
+/** The mark for an amount of snow, in screen pixels on a 5 px grid: a dot that grows, joins into thin lines, then closes up. */
+export function snowMark(mm) {
+  if (mm < 0.3) return null;
+  const line = smooth(clamp((mm - 1.6) / 0.9)), full = smooth(clamp((mm - 2.5) / 3.5));
+  return { w: mix(mix(1.5, 2.3, clamp(mm / 1.6)), PITCH, line), h: mix(mix(1.5, 2.3, clamp(mm / 1.6)) - 0.5 * line, PITCH * 0.9, full), color: ramp(SNOW, mm) };
+}
+/** Snow as dots to lines, rain as slanted gray strokes that never fill in. `view` is the ground the canvas covers:
+ *  {x, y} its corner in world pixels at this zoom, {w, h} its size, `world` the world's width. Returns false when it is dry. */
+export function drawWet(canvas, sky, h, fine, hf, { x: x0, y: y0, w, h: tall, world }, sharp) {
+  const a = wetness(sky, h), b = wetness(fine, hf), snow = blended(a.snow, b.snow, sky, fine), rain = blended(a.rain, b.rain, sky, fine), g = sky.geo;
+  canvas.width = Math.round(w * sharp); canvas.height = Math.round(tall * sharp);
+  const ctx = canvas.getContext('2d'), colors = new Map();
+  ctx.scale(sharp, sharp);
+  // place on the forecast's lattice, or null outside it
+  const at = (v, x, y) => { const u = ((x / world) * 360 - 180 - g.W) / (g.E - g.W), t = ((y / world) * 256 - g.y0) / (g.y1 - g.y0); return u < 0 || u > 1 || t < 0 || t > 1 ? 0 : sample(v, u * F, t * F); };
+  const start = (o, step) => Math.ceil(o / step) * step;
+  for (let y = start(y0, PITCH); y < y0 + tall; y += PITCH) for (let x = start(x0, PITCH); x < x0 + w; x += PITCH) {
+    const m = snowMark(at(snow, x, y));
+    if (!m) continue;
+    const [r, gr, bl, al] = m.color, key = `rgb(${[r, gr, bl].map((c) => Math.round(c / 6) * 6).join(' ')} / ${(Math.round(al / 25.5) / 10).toFixed(1)})`;
+    if (!colors.has(key)) colors.set(key, new Path2D());
+    colors.get(key)[m.w < 3 ? 'roundRect' : 'rect'](x - x0 - m.w / 2, y - y0 - m.h / 2, m.w, m.h, m.w / 2);
+  }
+  for (const [color, path] of colors) { ctx.fillStyle = color; ctx.fill(path); }
+  const strokes = new Path2D(), R = 9; let wet = colors.size > 0;
+  for (let y = start(y0, R), k = Math.round(y / R); y < y0 + tall; y += R, k++) for (let x = start(x0, R) + (k % 2) * (R / 2); x < x0 + w; x += R) {
+    const mm = at(rain, x, y);
+    if (mm < 0.3) continue;
+    const s = 1.4 + 1.8 * clamp(mm / 6); wet = true;
+    strokes.moveTo(x - x0 + s * 0.5, y - y0 - s); strokes.lineTo(x - x0 - s * 0.5, y - y0 + s);
+  }
+  ctx.strokeStyle = 'rgb(52 60 72 / 0.85)'; ctx.lineWidth = 1.1; ctx.lineCap = 'round'; ctx.stroke(strokes);
+  return wet;
 }
 /** Clear, Cloudy or Stormy at each of the exact points that follow the grid. */
 export const skyAt = (sky, h) => sky.geo.points.slice(sky.geo.cols * sky.geo.rows).map((_, i) => {

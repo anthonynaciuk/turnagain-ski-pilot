@@ -23,7 +23,24 @@ const text = (id, source, filter, size, paint = HALO, layout = {}, more = {}) =>
 const lineName = (id, source, filter, minzoom, paint) => text(id, source, filter, zoom(12, 10.5, 15, 13), paint,
   { 'text-field': ['get', 'name'], 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-letter-spacing': 0.04 }, { minzoom });
 
-export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, skyCanvas, skyCorners, areas, empty, diy, diyCanvas, diyCorners }) {
+/** While Clouds is on, the ground turns a muted olive-brown so that gray haze and white cloud stand apart from it. */
+const GROUND = {
+  gray: ['#2f3134', ['#c4c8cd', '#4a4e52', '#4a4e52', '#2c2f32']],
+  brown: ['#453e2c', ['#b3a684', '#5a5139', '#5a5139', '#3a3425']]
+};
+export function tint(map, brown) {
+  const [ground, light] = GROUND[brown ? 'brown' : 'gray'];
+  map.setPaintProperty('bg', 'background-color', ground);
+  map.setPaintProperty('relief', 'hillshade-highlight-color', light);
+  // danger colors need more strength over white cloud and green snow
+  const fill = zoom(8, brown ? 0.68 : 0.34, 10, 0);
+  map.setPaintProperty('zone-fill', 'fill-opacity', fill);
+  map.setPaintProperty('diy-fill', 'raster-opacity', fill);
+  map.setPaintProperty('zone-line', 'line-width', brown ? 2.2 : 1.4);
+  map.setPaintProperty('zone-case', 'line-width', brown ? 5 : 3);
+}
+
+export function buildStyle({ wetCanvas, bounds, demUrl, contourUrl, wxCanvas, wxCorners, skyCanvas, skyCorners, areas, empty, diy, diyCanvas, diyCorners }) {
   return {
     version: 8,
     sources: {
@@ -33,6 +50,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       slope: { type: 'raster', tileSize: 256, minzoom: 11, maxzoom: BASE_Z, tiles: ['slope://{z}/{x}/{y}'], bounds },
       weather: { type: 'canvas', canvas: wxCanvas, coordinates: wxCorners, animate: false },
       sky: { type: 'canvas', canvas: skyCanvas, coordinates: skyCorners, animate: false },
+      wet: { type: 'canvas', canvas: wetCanvas, coordinates: skyCorners, animate: false },
       wind: { type: 'geojson', data: empty },
       areas: { type: 'geojson', data: areas },
       diy: { type: 'geojson', data: diy },
@@ -46,7 +64,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       route: { type: 'geojson', data: empty }
     },
     layers: [
-      { id: 'bg', type: 'background', paint: { 'background-color': '#2f3134' } },
+      { id: 'bg', type: 'background', paint: { 'background-color': GROUND.gray[0] } },
       { id: 'glacier', type: 'fill', source: 'water', minzoom: DETAIL, filter: kind('glacier'), paint: { 'fill-color': '#5d6a75', 'fill-opacity': 0.6 } },
       { id: 'over-glacier', type: 'fill', source: 'over', maxzoom: DETAIL, filter: ['all', kind('glacier'), ['!', ['has', 'out']]], paint: { 'fill-color': '#5d6a75', 'fill-opacity': 0.6 } },
       { id: 'out-glacier', type: 'fill', source: 'over', maxzoom: 12.5, filter: ['all', kind('glacier'), ['has', 'out']], paint: { 'fill-color': '#5d6a75', 'fill-opacity': 0.6 } },
@@ -54,7 +72,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
         'hillshade-method': 'multidirectional', 'hillshade-exaggeration': 0.95,
         'hillshade-illumination-direction': [315, 270, 0, 45], 'hillshade-illumination-altitude': [40, 35, 35, 35],
         'hillshade-shadow-color': ['#000000', '#050607', '#050607', '#08090a'],
-        'hillshade-highlight-color': ['#c4c8cd', '#4a4e52', '#4a4e52', '#2c2f32'] } },
+        'hillshade-highlight-color': GROUND.gray[1] } },
       // The forest tint is added here once the tree data has loaded.
       { id: 'water', type: 'fill', source: 'water', minzoom: DETAIL, filter: kind('water'), paint: { 'fill-color': '#1d3a4d' } },
       { id: 'over-water', type: 'fill', source: 'over', maxzoom: DETAIL, filter: ['all', kind('water'), ['!', ['has', 'out']]], paint: { 'fill-color': '#1d3a4d' } },
@@ -69,6 +87,7 @@ export function buildStyle({ bounds, demUrl, contourUrl, wxCanvas, wxCorners, sk
       { id: 'out-highway', type: 'line', source: 'over', maxzoom: 12.5, filter: ['all', kind('highway'), ['has', 'out']], layout: round, paint: { 'line-color': '#fff', 'line-width': zoom(6, 0.8, 10, 1.6) } },
       { id: 'weather', type: 'raster', source: 'weather', paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(REGIONAL, 1, 11, 0.45) } } /* lighter up close: heavy snow and the steepest slopes are both purple */,
       { id: 'sky', type: 'raster', source: 'sky', maxzoom: REGIONAL, layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(REGIONAL - 0.6, 1, REGIONAL, 0) } },
+      { id: 'wet', type: 'raster', source: 'wet', maxzoom: REGIONAL, layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(REGIONAL - 0.6, 1, REGIONAL, 0) } },
       { id: 'over-coast', type: 'line', source: 'over', maxzoom: REGIONAL, filter: kind('coast'), paint: { 'line-color': '#0b1016', 'line-width': 1.1, 'line-opacity': 0.75 } }, // stays readable on cloud
       // Personal DIY areas: the same danger colors, but always dashed, named DIY and under the official zones.
       { id: 'diy-fill', type: 'raster', source: 'diy-fill', maxzoom: 10, layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': zoom(8, 0.34, 10, 0) } },

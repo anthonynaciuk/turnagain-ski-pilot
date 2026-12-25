@@ -33,7 +33,7 @@ function start({ map, regional, hasRoute }, again) {
       enter: () => { clear(); view(REGIONS[0].view, 0); if (!on('t-slope')) $('t-slope').click(); } },
     { title: 'Start with the sky', tap: 'Tap Clouds', text: 'It zooms out to show every area together.',
       at: () => { const r = document.querySelector('[data-wx=cloud]').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; }, done: regional },
-    { title: 'Read the clouds', text: 'Dark is clear. White is cloud. Blue is snow or rain. Each area is tagged Clear, Sun/Cloud, Cloudy or Stormy. Outlines show avalanche danger, gray where there’s no rating.' + (isOn() ? ' Dots with dashed rings are DIY: one person’s estimate, not a forecast.' : ''), at: box('sky-legend'), low: true },
+    { title: 'Read the clouds', text: 'Brown is clear ground. Haze to white is thin to thick cloud. Blue dots are light snow, teal then green is heavier. Gray strokes are rain. Each area is tagged Clear, Sun/Cloud, Cloudy or Stormy. Outlines show avalanche danger, gray where there’s no rating.' + (isOn() ? ' Dots with dashed rings are DIY: one person’s estimate, not a forecast.' : ''), at: box('sky-legend'), low: true },
     { title: 'Look ahead six days', tap: 'Tap a day, or drag the slider', text: 'Clouds, snow, wind and the avalanche rating all follow this time.',
       enter: () => { hour = $('hour').value; }, at: box('days', 'hour'), done: () => $('hour').value !== hour },
     { title: 'Pick where to ski', tap: 'Tap Turnagain Pass', text: 'Tapping anywhere on this map zooms in there.', at: spot(middle(REGIONS[0]), 44), done: () => !regional() },

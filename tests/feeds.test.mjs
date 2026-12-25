@@ -157,6 +157,16 @@ test('regional sky: one request for the grid and the six areas, one clear-or-clo
   assert.equal(Wx.skyWord(50, 0.02), 'Stormy');
 });
 
+test('snow and rain are told apart, and only snow turns from dots to lines to solid', () => {
+  const v = { snow: [[0, 0.7], [0, 0.7], [0, 0.7]], rain: [[0.1, 0.1], [0.1, 0.1], [0.1, 0.1]] }, { snow, rain } = Wx.wetness({ v }, 1);
+  assert.equal(snow[0], 0); assert.ok(Math.abs(rain[0] - 7.62) < 0.01);
+  assert.ok(Math.abs(snow[1] - 7.62) < 0.01); assert.ok(rain[1] < 0.01, '0.7 in of snow is 0.1 in of water, not rain as well');
+  const [dot, line, thick, most] = [1.5, 2.5, 5, 9].map(Wx.snowMark);
+  assert.equal(Wx.snowMark(0.1), null); assert.ok(dot.w < 3 && dot.color[2] > 240, 'small and blue');
+  assert.ok(line.w > 4.9 && line.h < 2.5, 'joined into thin lines'); assert.ok(thick.h > 3); assert.ok(most.h > 4.4 && most.color[1] > most.color[2], 'green');
+  const see = [10, 25, 50, 75, 100].map((c) => Wx.cloudColor(c)[3]);
+  assert.ok(see.every((x, i) => !i || x > see[i - 1]) && see[1] < 60 && see[4] > 235);
+});
 test('a level is read from a summary only when the text states it', () => {
   const L = A.levelInText;
   assert.equal(L('The avalanche danger is MODERATE today.'), 2);
