@@ -10,13 +10,13 @@ const browser = await chromium.launch({ proxy, args: ['--use-angle=swiftshader',
 const iso = (h) => new Date(Date.now() + h * 36e5).toISOString().slice(0, 19), cors = { 'access-control-allow-origin': '*' };
 const forecast = JSON.parse(readFileSync(new URL('./fixtures/product-187829.json', import.meta.url)));
 
-async function open({ endsIn = 20, ack = true, intro = false, storm = false, wait = null, liveDanger = false, fail = false, diy = false } = {}) {
+async function open({ endsIn = 20, ack = true, intro = false, storm = false, wait = null, liveDanger = false, fail = false, diy = false, home = false } = {}) {
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: +(process.env.DSF ?? 1), hasTouch: true, isMobile: true })).newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   page.on('console', (m) => { if (process.env.LOG) console.log('>', m.text().slice(0, 300)); if (/^(Map:|Base map|Forest|Line data)/.test(m.text())) page.errors.push(m.text()); });
   if (ack) await page.addInitScript(() => localStorage.setItem('safety-ack-v1', '[true,true,true]'));
-  if (diy) await page.addInitScript(() => { if (!sessionStorage.getItem('seen')) { sessionStorage.setItem('seen', '1'); localStorage.setItem('diy-v1', '1'); } });
+  if (diy !== null) await page.addInitScript((v) => { if (!sessionStorage.getItem('seen')) { sessionStorage.setItem('seen', '1'); localStorage.setItem('diy-v1', v); } }, diy ? '1' : '0'); // null: as on a new phone
   if (!intro) await page.addInitScript(() => localStorage.setItem('intro-v1', '1'));
   if (!liveDanger) await page.route('https://api.avalanche.org/**', (r) => {
     if (fail) return r.abort();
@@ -42,6 +42,7 @@ async function open({ endsIn = 20, ack = true, intro = false, storm = false, wai
   await page.goto(base + '?test');
   if (wait) await page.waitForFunction(wait); // the first intro card, before its button unlocks
   await page.waitForSelector('#hour:not([disabled])');
+  if (!home) await page.evaluate(() => { const e = document.querySelector('#region'); e.value = 'turnagain'; e.dispatchEvent(new Event('change')); }); // most checks start at the pass
   return page;
 }
 const shot = (page, name) => page.screenshot({ path: `${out}/s-${name}.png` });
@@ -173,7 +174,7 @@ const scenarios = {
     return p;
   },
   async intro() {
-    const p = await open({ intro: true, storm: true, wait: () => document.querySelector('#coach-next')?.disabled }), title = () => p.textContent('#coach-title');
+    const p = await open({ intro: true, diy: null, home: true, storm: true, wait: () => document.querySelector('#coach-next')?.disabled }), title = () => p.textContent('#coach-title');
     const next = async () => { await p.waitForSelector('#coach-next:not([disabled])'); await p.click('#coach-next'); };
     const until = (t) => p.waitForFunction((x) => document.querySelector('#coach-title')?.textContent === x, t, { timeout: 30000 });
     const lit = async () => { await p.waitForTimeout(350); const b = await p.locator('#coach-hole').boundingBox(); await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); };
@@ -328,6 +329,21 @@ const scenarios = {
     await p.waitForFunction(() => !document.querySelector('#zone-legend').hidden, null, { timeout: 15000 });
     return p;
   },
+  async opening() { // a new phone, then the same phone again: every area, official and DIY, zoomed out
+    const p = await open({ diy: null, home: true, liveDanger: true });
+    const check = async (dots) => {
+      await p.waitForFunction(() => window.__map.querySourceFeatures('zones').length > 0, null, { timeout: 30000 }); await settle(p);
+      assert.equal(await p.$eval('#region', (e) => e.value), 'all');
+      const seen = await p.evaluate(() => { const m = window.__map, ids = (l) => [...new Set(m.queryRenderedFeatures({ layers: [l] }).map((f) => f.properties.id))]; return { zones: m.queryRenderedFeatures({ layers: ['zone-line'] }).length, dots: ids('diy-dot'), names: ids('area-name') }; });
+      assert.ok(seen.zones > 0, 'official outlines'); assert.equal(seen.dots.length, dots); assert.equal(seen.names.length, 6); assert.equal(await p.locator('.pin').count(), 0);
+    };
+    await check(9);
+    await p.waitForFunction(() => window.__map.querySourceFeatures('diy').some((f) => f.properties.level > 0), null, { timeout: 30000 }); await shot(p, 'opening');
+    await p.selectOption('#region', 'hatcher'); await p.waitForTimeout(800); await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await check(9); // not the last spot
+    await p.click('#b-diy'); await p.click('#diy-flip'); await p.waitForTimeout(500); await p.waitForSelector('#hour:not([disabled])'); await check(0);
+    await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await check(0); await shot(p, 'opening-off'); // off stays off
+    return p;
+  },
   async broken() { // each DIY source failing, alone and together, on an Android-sized page
     const p = await open({ liveDanger: true, diy: true }), body = () => p.textContent('#s-body'), wx = { on: true }, nrcs = { on: true };
     await p.route('https://api.open-meteo.com/**', (r) => (wx.on || !r.request().url().includes('850hPa') ? r.fallback() : r.fulfill({ status: 429, headers: cors, json: { error: true, reason: 'Minutely API request limit exceeded.' } })));
@@ -339,9 +355,11 @@ const scenarios = {
     assert.match(await body(), /limit is used up for now/); await shot(p, 'broken-model');
     await load(false, false);
     assert.match(await p.textContent('#danger'), /DIY: no rating/); assert.match(await body(), /station could not be read.*model could not be read/); assert.match(await body(), /does not mean low danger/); await shot(p, 'broken-both');
-    wx.on = nrcs.on = true; await p.click('#diy-again');
-    await p.waitForFunction(() => /EstimateModerate/.test(document.querySelector('#s-body').textContent), null, { timeout: 15000 });
-    assert.match(await p.textContent('#danger'), /DIY: Moderate/);
+    wx.on = nrcs.on = true; await p.route('https://wcc.sc.egov.usda.gov/**', (r) => (r.request().url().includes('1071') ? r.abort() : r.fallback())); await p.click('#diy-again'); // Esther Island alone still fails
+    await p.waitForFunction(() => /Estimate(Low|Moderate|Considerable|High)/.test(document.querySelector('#s-body').textContent), null, { timeout: 15000 });
+    assert.match(await p.textContent('#danger'), /DIY: (Low|Moderate|Considerable|High)/); assert.doesNotMatch(await body(), /could not be read/);
+    await p.click('#s-close'); await p.selectOption('#region', 'diy-esther'); await p.waitForFunction(() => /^DIY: (?!load)/.test(document.querySelector('#danger').textContent)); await p.click('#danger');
+    await p.waitForFunction(() => /station could not be read \(no connection\)/.test(document.querySelector('#s-body').textContent), null, { timeout: 15000 });
     return p;
   },
   async stations() { // the four added stations, on their live feeds: cards, overlap with official zones, one feed failing

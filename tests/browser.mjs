@@ -15,6 +15,7 @@ const step = (s) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s ${s}`
 
 await page.goto(base + '?test');
 await page.waitForSelector('#hour:not([disabled])', { timeout: 45000 });
+await page.selectOption('#region', 'turnagain');
 await idle(); step('loaded: ' + (await page.textContent('#danger')) + ' | ' + (await page.textContent('#wx-now')));
 await page.screenshot({ path: `${out}/1-home.png` });
 

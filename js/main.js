@@ -14,7 +14,7 @@ import * as Diy from './diy.js';
 import { offerIntro } from './intro.js';
 import { WIND, addSymbols, buildStyle, fillLegend } from './style.js';
 
-/** The places to jump to: the forecast areas, plus the personal DIY areas when those are switched on. */
+/** The places to jump to: the forecast areas, plus the personal DIY areas unless those are switched off. */
 const PLACES = Diy.isOn() ? [...REGIONS, ...Diy.DIY] : REGIONS;
 const empty = { type: 'FeatureCollection', features: [] };
 const feature = (properties, type, coordinates) => ({ type: 'Feature', properties, geometry: { type, coordinates } });
@@ -22,8 +22,8 @@ const feature = (properties, type, coordinates) => ({ type: 'Feature', propertie
 const areasWith = (sky = []) => ({ type: 'FeatureCollection', features: [
   ...PLACES.map((r, i) => feature({ id: r.id, name: r.diy ? `DIY ${r.name}` : r.name, diy: r.diy ? 1 : 0, sky: sky[i] ?? '' }, 'Point', middle(r))),
   ...Object.entries(TOWNS).map(([town, at]) => feature({ town }, 'Point', at))] });
-const remembered = () => { try { return localStorage.getItem('area'); } catch { return null; } };
-const first = PLACES.find((r) => r.id === remembered()) ?? REGIONS[0];
+/** Every area at once: what the app opens on, and where Clouds and "All areas" go. */
+const everywhere = Diy.isOn() ? [[-151.0, 59.6], ALL_VIEW[1]] : ALL_VIEW, around = { top: 100, bottom: 40, left: 58, right: Diy.isOn() ? 98 : 58 };
 
 maplibregl.addProtocol('slope', T.slopeProtocol);
 const wxCanvas = el('canvas', { width: 256, height: 256 });
@@ -37,7 +37,7 @@ const contourUrl = dem.contourProtocolUrl({
 });
 
 const map = new maplibregl.Map({
-  container: 'map', bounds: first.view, maxBounds: MAP_BOUNDS, minZoom: 5.3, maxZoom: 17,
+  container: 'map', bounds: everywhere, fitBoundsOptions: { padding: around }, maxBounds: MAP_BOUNDS, minZoom: 5.3, maxZoom: 17,
   dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
   style: buildStyle({ bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: skyCorners, skyCanvas, skyCorners, areas: areasWith(), empty, diy: Diy.isOn() ? Diy.circles() : empty, diyCanvas: Diy.fillCanvas, diyCorners: Diy.fillCorners })
 });
@@ -204,7 +204,7 @@ function showSky() {
 if (Diy.isOn()) Diy.loadDiy(); // first in line: it is small, and the big grids can use up the free limit
 const wideWeather = Wx.loadSky(MAP_BOUNDS, [...REGIONS, ...Diy.DIY].map(middle)) /* always all of them, so that the DIY switch costs no new weather */;
 wideWeather.then(async (s) => { await loaded; sky = s; showWeather(); });
-const goRegional = () => map.fitBounds(Diy.isOn() ? [[-151.0, 59.6], ALL_VIEW[1]] : ALL_VIEW, { duration: 0, padding: { top: 100, bottom: 40, left: 58, right: Diy.isOn() ? 98 : 58 } });
+const goRegional = () => map.fitBounds(everywhere, { duration: 0, padding: around });
 const weather = Wx.loadGrid(AREA);
 async function startWeather() {
   const g = await weather;
@@ -255,7 +255,6 @@ const sayRegional = () => say('Where to ski?', `${{ cloud: 'Dark is clear, white
 function arrive() {
   const far = regional(), at = center(), off = (q) => { const [x, y] = middle(q); return Math.hypot((x - at[0]) * 0.49, y - at[1]); };
   const r = (!far && [regionAt(...at), Diy.diyAt(...at)].filter(Boolean).sort((a, b) => off(a) - off(b))[0]) || null;
-  if (r) try { localStorage.setItem('area', r.id); } catch { /* not remembered */ }
   showGround();
   showZones();
   pick.value = far ? 'all' : r?.id ?? '';
@@ -459,6 +458,7 @@ loaded.then(() => {
   map.on('moveend', arrive);
   map.on('click', (e) => {
     const ending = pins.length === 1 && map.getZoom() >= 8.5; // a long line's end may need a wider view
+    if (regional() && $('coach')) return goTo(REGIONS[0]); // the walkthrough lights up Turnagain; a DIY dot beside it must not answer
     if (regional() && !ending) { // too far out to plan: go to the area instead
       const dot = stationAt(e.point, 13);
       if (dot) { goTo(dot); return showOwn(dot); }
@@ -470,7 +470,7 @@ loaded.then(() => {
       const [r] = PLACES.filter((q) => { const a = map.project([q.bounds[0], q.bounds[3]]), b = map.project([q.bounds[2], q.bounds[1]]); return e.point.x > a.x - 12 && e.point.x < b.x + 12 && e.point.y > a.y - 12 && e.point.y < b.y + 12; }).sort((a, b) => far(a) - far(b));
       return r ? goTo(r) : map.jumpTo({ center: e.lngLat, zoom: 11 });
     }
-    const dot = !ending && stationAt(e.point, 18);
+    const dot = !ending && !$('coach') && stationAt(e.point, 18);
     if (dot) return showOwn(dot);
     if (pins.length === 2) return;
     const pin = new maplibregl.Marker({ element: el(pins.length ? 'div.pin.end' : 'div.pin'), draggable: true }).setLngLat(e.lngLat).addTo(map);

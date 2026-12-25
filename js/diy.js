@@ -1,5 +1,5 @@
 // DIY areas: a personal danger estimate in nine 4-mile circles around weather stations, on ground no avalanche center covers.
-// Off until switched on, on this phone only. Station readings come from the NRCS snow survey,
+// On for everyone until switched off, which stays with that phone. Station readings come from the NRCS snow survey,
 // USGS and the National Weather Service, the model from Open-Meteo.
 import { contains } from './avalanche.js';
 import { latToY, yToLat } from './terrain.js';
@@ -31,7 +31,7 @@ export const DIY = [
 ].map((a) => { const at = a.at ?? [0, 1].map((i) => a.parts.reduce((t, q) => t + q.at[i], 0) / a.parts.length), [x, y] = at; return { at, feed: 'NRCS', ...a, diy: true, parts: a.parts?.map((q) => ({ ...q, link: `https://www.weather.gov/wrh/timeseries?site=${q.station}` })), link: a.feed === 'USGS' ? `https://waterdata.usgs.gov/monitoring-location/${a.station}/` : a.feed === 'NWS' ? `https://www.weather.gov/wrh/timeseries?site=${a.station}` : `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${a.station.split(':')[0]}`, view: [[x - 0.13, y - 0.055], [x + 0.13, y + 0.055]], bounds: [x - 0.12, y - 0.06, x + 0.12, y + 0.06] }; });
 
 const KEY = 'diy-v1';
-let on = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
+let on = (() => { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } })();
 export const isOn = () => on;
 export function turn(v) { on = v; try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* this visit only */ } }
 
@@ -48,7 +48,8 @@ export const circles = (colorOf = () => ({ color: GRAY, line: PALE })) => ({ typ
 }) });
 
 const ymd = (t) => new Date(t).toISOString().slice(0, 10);
-export const stationUrl = (now) => `https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?${new URLSearchParams({ stationTriplets: [...new Set(DIY.flatMap((a) => [...(a.feed === 'NRCS' ? [a.station] : []), ...(a.heat ?? []).map((q) => q.station)]))].join(','),
+const SNOTEL = [...new Set(DIY.flatMap((a) => [...(a.feed === 'NRCS' ? [a.station] : []), ...(a.heat ?? []).map((q) => q.station)]))];
+export const stationUrl = (now, ids = SNOTEL) => `https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?${new URLSearchParams({ stationTriplets: ids.join(','),
   elements: 'SNWD,WTEQ,PREC,TOBS,WSPDV,WSPDX', duration: 'HOURLY', beginDate: ymd(now - (WARMUP + 2) * DAY), endDate: ymd(now + DAY) })}`;
 /** The other feeds take one station a call. Neither web address changes with the time, so a saved answer can be reused. */
 export const oneUrl = (a) => (a.feed === 'USGS' ? `https://api.waterdata.usgs.gov/ogcapi/v0/collections/continuous/items?f=json&monitoring_location_id=${a.station}&time=P8D&limit=10000&skipGeometry=true&properties=time,value,parameter_code` : `https://api.weather.gov/stations/${a.station}/observations?limit=500`);
@@ -132,11 +133,21 @@ export function loadDiy(again = false) {
       if (got.every((r) => r.reason)) throw got[0].reason;
       return combine(a, got.map((r) => r.value ?? null));
     });
-    job = Promise.allSettled([cached('diy-model', modelUrl(), 60, 360), cached('diy-nrcs', stationUrl(made), 30, 360), ...alone.map((a) => (a.parts ? several(a) : one(a)))]).then(([m, nrcs, ...rest]) => {
+    // one call a station, all at once: the service took 27 s for ten together and under 2 s this way (25 December 2026)
+    const snotel = () => Promise.allSettled(SNOTEL.map((id) => cached(`diy-nrcs-${id.split(':')[0]}`, stationUrl(made, [id]), 30, 360))).then((got) => {
+      const why = new Map(got.flatMap((r, i) => (r.reason ? [[SNOTEL[i], r.reason]] : [])));
+      if (why.size) console.warn('DIY areas:', [...why.keys()].join(', '), [...why.values()][0]);
+      return { rows: got.flatMap((r) => (Array.isArray(r.value) ? r.value : [])), why };
+    });
+    job = Promise.allSettled([cached('diy-model', modelUrl(), 60, 360), snotel(), ...alone.map((a) => (a.parts ? several(a) : one(a)))]).then(([m, nrcs, ...rest]) => {
       const all = [m, nrcs, ...rest];
       for (const r of all) if (r.reason) console.warn('DIY areas:', r.reason);
-      failed = all.some((r) => r.reason || r.value?.silent?.length) ? failed + 1 : 0;
-      return new Map(DIY.map((a) => { const s = a.feed === 'NRCS' ? nrcs : rest[alone.indexOf(a)]; return [a.id, build(a, a.feed === 'NRCS' ? s.value : s.value && [s.value, ...(nrcs.value ?? [])], m.value, Date.now(), { station: s.reason && reason(s.reason), model: m.reason && reason(m.reason) })]; }));
+      const snow = nrcs.value;
+      failed = snow.why.size || all.some((r) => r.reason || r.value?.silent?.length) ? failed + 1 : 0;
+      return new Map(DIY.map((a) => {
+        const s = a.feed === 'NRCS' ? { value: snow.rows, reason: snow.why.get(a.station) } : rest[alone.indexOf(a)];
+        return [a.id, build(a, a.feed === 'NRCS' ? s.value : s.value && [s.value, ...snow.rows], m.value, Date.now(), { station: s.reason && reason(s.reason), model: m.reason && reason(m.reason) })];
+      }));
     });
   }
   return job;

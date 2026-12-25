@@ -22,7 +22,7 @@ A phone-first ski touring planner for one continuous piece of Southcentral Alask
 | Where to ski: regional clouds, 6 days | Zoomed out, all six areas at once: dimmed ground is clear, bright white is cloud, blue is snow or rain, and each area is tagged Clear (under 30% cloud), Sun/Cloud (30 to 70%), Cloudy or Stormy at the slider's hour. Points are about 8 to 9 miles apart in the test area and 35 around it. The fine cloud texture is drawn, not forecast. Not shown when zoomed in |
 | Snow in the next 24 hours, and wind | Open-Meteo, hourly, 323 points across the area, kept for one hour. A blue bar on the slider shows the hours being added up; it shortens where the forecast ends. The legend marks 1, 3, 6, 10, 16 and 24 in. Colors are strong when zoomed out and lighter up close, so slope angle stays readable. The line check's snow column looks **back** 24 hours from when you pass. Wind arrows thin out as you zoom out |
 | Point forecast | ECMWF, GFS, ICON, GEM and RRFS side by side, with agree / mixed / split |
-| DIY areas (off until you turn them on) | A personal danger estimate in nine 4-mile circles around weather stations, on ground no avalanche center covers. See below |
+| DIY areas (on for everyone; can be turned off) | A personal danger estimate in nine 4-mile circles around weather stations, on ground no avalanche center covers. See below |
 | Line check | Clear sky yes or no, danger, forecast problems the line crosses, terrain flags and weather at the time on the slider |
 | Terrain flags | Avalanche slopes above, steep drop below, narrow ridge, glacier. From elevation and the map only |
 | Trip timeline | Counts back from dark: leave home, start, turn around, back at the car |
@@ -47,7 +47,9 @@ Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where th
 
 ## DIY areas
 
-**A personal rule of thumb, not an avalanche forecast.** It counts new snow, wind and warmth. It knows nothing about buried weak layers. Turn it on under *DIY areas* at the bottom of the map; the choice stays on that phone. Each station then has a dot, a **dashed** ring and a light fill in the same danger colors as the official zones, following the slider: the highest level on any aspect, gray without a rating. Where a ring overlaps an official zone, only the zone's color shows.
+The app always opens zoomed out on every area: the avalanche centers' zones and the DIY areas together.
+
+**A personal rule of thumb, not an avalanche forecast.** It counts new snow, wind and warmth. It knows nothing about buried weak layers. It is on when the app opens. Turn it off under *DIY areas* at the bottom of the map; the choice stays on that phone. Each station then has a dot, a **dashed** ring and a light fill in the same danger colors as the official zones, following the slider: the highest level on any aspect, gray without a rating. Where a ring overlaps an official zone, only the zone's color shows.
 
 | Station | Height | Wind sensor | To the nearest official zone |
 |---|---|---|---|

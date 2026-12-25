@@ -140,7 +140,7 @@ export function diyAbout() {
   const flip = (v) => () => { Diy.turn(v); location.reload(); };
   openSheet('DIY areas', notForecast('Only for ground no avalanche center covers.'), el('p', `${Diy.DIY.length} circles of ${Diy.MILES} miles around weather stations: ${Diy.DIY.map((a) => a.name).join(', ')}. Where a circle overlaps an official zone, the official forecast is used.`),
     el('p.mute', CHECKED), el('p', 'For people who already make their own avalanche calls in the field.'),
-    el('button.main.wide', { type: 'button', id: 'diy-flip', onclick: flip(!Diy.isOn()) }, Diy.isOn() ? 'Turn DIY areas off' : 'Turn DIY areas on, on this phone'));
+    el('button.main.wide', { type: 'button', id: 'diy-flip', onclick: flip(!Diy.isOn()) }, Diy.isOn() ? 'Turn DIY areas off, on this phone' : 'Turn DIY areas on'));
 }
 function diyDanger({ area, est }, k, { samples, spacing }, time, pass) {
   const on = (s) => s.diy === k, enter = time + pass[samples.findIndex(on)], h = est?.at(enter), head = el('p.zone', el('strong', `DIY · ${area.name}`), el('span.mute', ` · ${mi(Plan.lengthWhere(samples, spacing, on))}, from ${clock(enter)}`));

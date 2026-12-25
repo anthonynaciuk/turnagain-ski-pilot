@@ -66,7 +66,9 @@ test('snow already on the ground is not counted twice in the forecast hours', ()
   assert.equal(e.at(now + 6 * HOUR).snow.used, 8);
   assert.equal(e.at(now + 40 * HOUR).snow.used, 0);
 });
-test('circles: only when switched on, nearest station wins, and every circle has full ground data', () => {
+test('circles: on unless switched off, nearest station wins, and every circle has full ground data', () => {
+  assert.equal(diyAt(...a.at), a, 'on unless switched off');
+  turn(false);
   assert.equal(diyAt(...a.at), undefined);
   turn(true);
   for (const d of DIY) assert.equal(diyAt(...d.at), d);
