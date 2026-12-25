@@ -96,7 +96,7 @@ Rating from the last 24 hours (`js/diy-rules.js`):
 
 ## Test status (24 December 2026 UTC)
 
-- 67 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
+- 68 unit tests pass (`npm test`). Browser checks at phone size pass (`tests/browser.mjs`, `tests/scenarios.mjs`).
 - avalanche.org: **tested live** in the browser for all six areas (Turnagain, Summit Lake, Seward, Chugach State Park, Hatcher, Thompson). Summit Lake, Seward and Chugach State Park get ratings by elevation on forecast days, less often than Turnagain. When a center publishes only a written summary, the app shows a level only if the text states one, marked "(from text)". On 23 December 2026, 1 of 54 Alaska summaries did, so most show "Summary, no rating". The elevation cutoffs for Seward and Chugach State Park are assumed to match Turnagain's.
 - Open-Meteo: the cloud, snow, wind and five-model requests, including the 323-point one, are **untested live**. The shared address used for building was over the free daily limit, so they were tested with made-up answers in the documented format. If weather says SAMPLE on your phone, that fetch is failing.
 - DIY areas: station readings and official zone outlines **tested live** in the browser; the model half is untested live, like all Open-Meteo data here. Needs `NODE_USE_ENV_PROXY=1` for `tools/diy-check.mjs` behind a proxy.

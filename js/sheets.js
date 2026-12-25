@@ -34,7 +34,13 @@ function drawRose(size, label, paint, north = true) {
   if (north) g.append(svg('text', { x: 0, y: -38.5, 'text-anchor': 'middle', 'font-size': 8, fill: '#e6ebf0' }, 'N'));
   return g;
 }
-const rose = (problem) => drawRose(92, `Where: ${[...problem.at].join(', ') || 'not given'}`, (a, b) => ({ fill: Av.hits(problem, a, b) ? '#f7941e' : '#1a222c' }));
+/** One part of a problem's rose: that elevation's danger color where the problem is, as on the main rose; dark elsewhere. */
+export function problemPaint(problem, today, a, b) {
+  if (!Av.hits(problem, a, b)) return { fill: '#1a222c' };
+  const n = today?.[b] ?? 0; // gray: the center gave no rating for that elevation
+  return { fill: Av.COLORS[n] ?? Av.COLORS[0], ...(n === 5 && { stroke: '#fff', 'stroke-width': 1.4 }) };
+}
+const rose = (problem, today) => drawRose(92, `Where: ${[...problem.at].map((x) => { const n = today?.[Av.BANDS.indexOf(x.split(' ')[1])]; return n ? `${x} (${Av.LEVELS[n]})` : x; }).join(', ') || 'not given'}`, (a, b) => problemPaint(problem, today, a, b));
 
 /** Today's danger as a rose. Ring color is the rating for that elevation; the aspects where the forecast names an
  *  avalanche problem are at full strength. Without the full forecast every cell shows the zone's overall rating. */
@@ -68,8 +74,8 @@ export function dangerSheet({ zone, sample, product, failed, loading, region, no
     else if (zone.fromText) body.push(el('div.box.warn', el('strong', `${zone.label}, read from the text`), 'The center gave no rating by elevation. The app found this level in the written summary below. Read it yourself before you rely on it.'));
     else body.push(el('div.box.warn', el('strong', 'No danger rating issued'), 'The center published a written summary and it does not name a danger level. No rating does not mean low danger.'));
     if (product.bottomLine) body.push(el('h3', 'Bottom line'), el('p', product.bottomLine));
-    if (product.problems.length) body.push(el('h3', 'Avalanche problems'), el('p.mute', 'Orange shows the aspects. Center of the circle is the highest ground.'));
-    for (const p of product.problems) body.push(el('div.box', el('div.prob', rose(p), el('div', el('strong', p.name),
+    if (product.problems.length) body.push(el('h3', 'Avalanche problems'), el('p.mute', `Colored parts show where each problem is, in the danger color for that elevation${product.today?.some(Boolean) ? '' : ' (gray: no rating given)'}. Dark parts are not named for it, which does not mean safe. Center is the highest ground.`));
+    for (const p of product.problems) body.push(el('div.box', el('div.prob', rose(p, product.today), el('div', el('strong', p.name),
       el('div.mute', [p.likelihood && `Likelihood: ${p.likelihood}`, p.size.length && `Size: D${[...new Set(p.size)].join(' to D')}`].filter(Boolean).join(' · ')))),
       p.text && el('details', el('summary', 'Forecaster’s notes'), el('p', p.text))));
     if (product.discussion) body.push(el('details', el('summary', 'More discussion'), el('p', product.discussion)));
