@@ -4,6 +4,7 @@ import * as Av from './avalanche.js';
 import * as Wx from './weather.js';
 import * as Plan from './plan.js';
 import * as Diy from './diy.js';
+import * as Predict from './predict.js';
 import { inArea, regionAt } from './regions.js';
 import { el, openSheet } from './dom.js';
 const when = (t) => new Date(t).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -43,10 +44,12 @@ export function judge(w, ratings, limits, warning = false) {
   if (limits.clear && !Wx.isClear(w.cloud)) why.push(`${n(w.cloud)}% cloud`);
   if (limits.temp !== null && w.temp >= limits.temp) why.push(`up to ${n(w.temp)}°F at the high point`);
   if (warning) why.push('avalanche warning');
-  for (const r of ratings) if (r.level > limits.danger) why.push(`${r.diy ? 'DIY estimate' : 'official danger'} ${Av.LEVELS[r.level]}`);
+  for (const r of ratings) if (r.level > limits.danger) why.push(`${r.ahead ? 'DIY prediction' : r.diy ? 'DIY estimate' : 'official danger'} ${Av.LEVELS[r.level]}`);
   if (why.length) return { state: 'no', why };
   // Only an official rating on every part of the line counts. A DIY estimate can hold a day back, never carry it.
-  return { state: ratings.length && ratings.every((r) => r.level && !r.diy) ? 'yes' : 'weather', why };
+  // A prediction for the hours after a rating ends does not take that rating away.
+  const official = ratings.filter((r) => !r.ahead);
+  return { state: official.length && official.every((r) => r.level && !r.diy) ? 'yes' : 'weather', why };
 }
 
 /** Which official zones and DIY areas a line touches. `bare` when part of it is in neither. */
@@ -68,8 +71,10 @@ export function checkLine(item, { grid, zones = [], diy = [], bare = false }, li
     const w = dayWeather(grid, item, [from, to]), at = Math.max(time, now), near = d < 2;
     if (!w && d > 1) continue; // past the end of the forecast
     // A center rates today and tomorrow only. The highest rating of the day's first and middle hours counts.
-    const ratings = near ? [...zones.map(({ zone, product }) => ({ name: zone.name, level: Math.max(Av.levelAt(zone, product, from, now), Av.levelAt(zone, product, at, now)) })),
-      ...diy.map(({ area, est }) => ({ name: area.name, diy: true, level: Math.max(0, ...[from, at, to].map((t) => est?.at(t)?.sunny ?? 0)) })), ...(bare ? [{ name: '', level: 0 }] : [])] : [];
+    // The DIY part reaches 48 hours ahead, so it can hold back the day after tomorrow too.
+    const own = (est) => Math.max(0, ...[from, at, to].map((t) => est?.at(t)?.sunny ?? 0)), guess = d < 3 ? [...zones.filter((z) => z.pred), ...(near ? [] : diy)].map(({ zone, area, pred, est }) => ({ name: (zone ?? area).name, diy: true, level: own(pred ?? est) })).filter((r) => r.level).map((r) => ({ ...r, ahead: true })) : [];
+    const ratings = [...(near ? [...zones.map(({ zone, product }) => ({ name: zone.name, level: Math.max(Av.levelAt(zone, product, from, now), Av.levelAt(zone, product, at, now)) })),
+      ...diy.map(({ area, est }) => ({ name: area.name, diy: true, level: own(est) })), ...(bare ? [{ name: '', level: 0 }] : [])] : []), ...guess];
     out.push({ time, day: d, weather: w, ratings, ...judge(w, ratings, limits, near && zones.some(({ zone }) => zone.warning && zone.current && from < +zone.expires)) });
   }
   return out;
@@ -110,7 +115,8 @@ export async function checkAll(load, items = list()) {
     const zones = await Promise.all(c.zones.map(async (f) => {
       const zone = Av.readZone(f); let product = null;
       try { product = await Av.loadProduct(zone.center, zone.id); } catch (e) { console.warn('Saved lines:', e); }
-      return { zone: Av.withText(zone, product), product };
+      const whole = Av.withText(zone, product);
+      return { zone: whole, product, pred: await Predict.forZone(whole, product) };
     }));
     const diy = await Promise.all((Diy.isOn() ? c.diy : []).map(async (area) => ({ area, est: await Diy.loadArea(area.id) })));
     const old = Math.min(...[grid.savedAt, z.savedAt, ...zones.map((q) => q.product?.savedAt)].filter(Boolean));
@@ -121,8 +127,8 @@ export async function checkAll(load, items = list()) {
 const WORD = { yes: 'Conditions look supportive', weather: 'Weather looks supportive', no: 'Outside your limits', unknown: 'Not known' };
 function dayRow(d) {
   const w = d.weather, rated = d.ratings.filter((r) => r.level);
-  const danger = d.day > 1 ? 'Weather only: no official danger rating this far ahead.'
-    : [...rated.map((r) => `${r.diy ? `DIY estimate (${r.name}), not a forecast` : `Official danger, ${r.name}`}: ${Av.LEVELS[r.level]}.`), d.ratings.some((r) => !r.level || r.diy) || !d.ratings.length ? 'No official rating for all of it. That does not mean low danger.' : ''].filter(Boolean).join(' ');
+  const danger = d.day > 1 ? ['Weather only: no official danger rating this far ahead.', ...rated.map((r) => `DIY prediction (${r.name}), not a forecast: ${Av.LEVELS[r.level]}.`)].join(' ')
+    : [...rated.map((r) => `${r.ahead ? `DIY prediction (${r.name}), later that day, not a forecast` : r.diy ? `DIY estimate (${r.name}), not a forecast` : `Official danger, ${r.name}`}: ${Av.LEVELS[r.level]}.`), d.ratings.some((r) => !r.level || (r.diy && !r.ahead)) || !d.ratings.length ? 'No official rating for all of it. That does not mean low danger.' : ''].filter(Boolean).join(' ');
   return el(`div.box.day-${d.state}`, el('div.row', el('strong', new Date(d.time).toLocaleDateString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric' }) + (d.day < 2 ? ` · ${dayName(d)}` : '')), el('strong', WORD[d.state])),
     d.why.length > 0 && el('div', `${d.why.join(', ')}.`.replace(/^./, (c) => c.toUpperCase())),
     w && el('div.mute', `New snow ${w.snow < 1 ? w.snow.toFixed(1) : Math.round(w.snow)} in · gusts ${Math.round(w.gust)} mph · ${Math.round(w.cloud)}% cloud · high ${Math.round(w.temp)}°F`), el('div.mute', danger));

@@ -5,6 +5,7 @@ import { contains } from './avalanche.js';
 import { latToY, yToLat } from './terrain.js';
 import { cached } from './store.js';
 import { combine, fromNws, fromUsgs } from './diy-feeds.js';
+import { SWITCH } from './switches.js';
 import { DAY, HOUR, SNOWS_AT, WARMUP, estimate, gained, snowLine, steady } from './diy-rules.js';
 
 export const MILES = 3;
@@ -32,12 +33,13 @@ export const DIY = [
 
 const KEY = 'diy-v1';
 let on = (() => { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } })();
-export const isOn = () => on;
+/** Is the DIY part on? The circles need the owner's switch and this phone's; 'any' asks about this phone's alone. */
+export const isOn = (what) => on && (what === 'any' || SWITCH.zones);
 export function turn(v) { on = v; try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* this visit only */ } }
 
 const miles = ([x, y], lon, lat) => Math.hypot((x - lon) * Math.cos((y * Math.PI) / 180), y - lat) * 69.05;
 /** The DIY area a point is in (the nearest station within reach), or undefined. Always undefined when switched off. */
-export const diyAt = (lon, lat) => (on ? DIY.filter((a) => miles(a.at, lon, lat) <= MILES).sort((a, b) => miles(a.at, lon, lat) - miles(b.at, lon, lat))[0] : undefined);
+export const diyAt = (lon, lat) => (isOn() ? DIY.filter((a) => miles(a.at, lon, lat) <= MILES).sort((a, b) => miles(a.at, lon, lat) - miles(b.at, lon, lat))[0] : undefined);
 const GRAY = '#8A97A4', PALE = '#dfe6ec';
 /** The station or stations of an area. */
 export const spots = (a) => a.parts ?? [a];
@@ -121,6 +123,13 @@ export function build(area, stations, model, now = Date.now(), trouble = {}) {
     at: (t) => (t < times[0] || t > end ? null : hours.findLast((h) => h.t <= t) ?? null) };
 }
 
+/** Applies the owner's switches to an estimate: no times ahead, or no times gone by (earlier hours then read as now). */
+export function limit(est, { forward, backward } = SWITCH, now = () => Date.now()) {
+  if (forward && backward) return est;
+  return { ...est, why: est.why ?? (forward ? undefined : 'Predictions are switched off, so there is only a rating for now.'),
+    at: (t) => (!forward && t > now() + HOUR ? null : est.at(!backward ? Math.max(t, now()) : t)) };
+}
+
 const reason = (e) => (e?.status === 429 ? 'the free service’s limit is used up for now' : e?.status ? `it answered ${e.status}` : e?.name === 'TimeoutError' ? 'it took too long' : 'no connection');
 let job = null, each = new Map(), made = 0, failed = 0;
 /** Every area's estimate, by id. Reads both feeds again after half an hour, after a minute if one failed, or on `again`. */
@@ -140,7 +149,7 @@ export function loadDiy(again = false) {
     // each area is worked out as soon as its own station and the model are in
     each = new Map(DIY.map((a) => [a.id, Promise.all([model, a.feed === 'NRCS' ? snotel.get(a.station) : settle(a.parts ? several(a) : one(a)), ...(a.heat ?? []).map((q) => snotel.get(q.station))]).then(([m, s, ...heat]) => {
       if ([m, s, ...heat].some((r) => r.reason || r.value?.silent?.length)) bad = true;
-      return build(a, s.value && [s, ...heat].flatMap(rows), m.value, Date.now(), { station: s.reason && reason(s.reason), model: m.reason && reason(m.reason) });
+      return limit(build(a, s.value && [s, ...heat].flatMap(rows), m.value, Date.now(), { station: s.reason && reason(s.reason), model: m.reason && reason(m.reason) }));
     })]));
     job = Promise.all([...each].map(async ([id, p]) => [id, await p])).then((all) => { failed = bad ? failed + 1 : 0; return new Map(all); });
   }

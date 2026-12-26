@@ -160,7 +160,11 @@ About 31,000 output tokens, $1.90 and 19 minutes, including docs and push (last 
 
 Space on the phone, measured: 18 to 38 MB per area (Turnagain 32), plus 4.5 MB for the app and about 2.5 MB of forecasts.
 
-**All twenty-seven rounds: about 796,000 output tokens, 7 hours 21 minutes, $65.80.**
+## Round 28: DIY predictions 24 and 48 hours ahead, and three switches (26 December 2026 UTC)
+
+About 39,000 output tokens, $3.40 and 17 minutes, including docs and push (last minute estimated). Outside services: $0.
+
+**All twenty-eight rounds: about 835,000 output tokens, 7 hours 38 minutes, $69.20.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

@@ -4,6 +4,8 @@ import * as Wx from './weather.js';
 import * as Plan from './plan.js';
 import { BANDS_FT } from './regions.js';
 import * as Diy from './diy.js';
+import * as Predict from './predict.js';
+import { SWITCH } from './switches.js';
 import { el, link, openSheet, svg } from './dom.js';
 
 const { FT, MILE, HOUR } = Plan;
@@ -44,12 +46,12 @@ const rose = (problem, today) => drawRose(92, `Where: ${[...problem.at].map((x) 
 
 /** Today's danger as a rose. Ring color is the rating for that elevation; the aspects where the forecast names an
  *  avalanche problem are at full strength. Without the full forecast every cell shows the zone's overall rating. */
-export function dangerRose({ zone, product, sample }, size, north = false) {
-  const rated = zone?.current, full = rated && !sample && product?.expires && +product.expires > Date.now() && product.today?.some(Boolean) ? product : null;
+export function dangerRose({ zone, product, sample, time = 0 }, size, north = false) {
+  const outlook = !sample && product?.expires && Date.now() < +product.expires && time >= +product.expires && product.tomorrow?.some(Boolean) ? product.tomorrow : null, rated = zone?.current && (time <= Math.max(Date.now(), +zone.expires) || !!outlook), full = rated && !sample && product?.expires && +product.expires > Date.now() && product.today?.some(Boolean) ? product : null;
   const named = (a, b) => !full?.problems.length || full.problems.some((q) => Av.hits(q, a, b));
   return drawRose(size, rated ? `Avalanche danger rose, ${zone.label} overall` : 'No current rating', (a, b) => {
     if (!rated) return { fill: '#1a222c', 'stroke-width': north ? 0.7 : 1.6 };
-    const n = full ? full.today[b] : zone.level;
+    const n = outlook ? outlook[b] : full ? full.today[b] : zone.level;
     return { fill: n ? Av.COLORS[n] : '#1a222c', 'fill-opacity': named(a, b) ? 1 : 0.65, stroke: n === 5 ? '#fff' : '#0b1016', 'stroke-width': north ? 0.9 : 1.4 };
   }, north);
 }
@@ -57,7 +59,7 @@ export function dangerRose({ zone, product, sample }, size, north = false) {
 const oldCopy = (t, what = 'forecast') => el('div.box.warn', el('strong', `Saved copy from ${dayTime(t)}`), `The ${what} service could not be reached. A newer forecast may be out.`);
 const observations = (region) => region && el('p', link(region.obs, 'Recent observations'), el('span.mute', ' on the center’s own site. They are not in the public feed.'));
 
-export function dangerSheet({ zone, sample, savedAt, product, failed, loading, region, now = Date.now() }) {
+export function dangerSheet({ zone, sample, savedAt, product, failed, loading, region, pred, time = 0, now = Date.now() }) {
   if (sample) return openSheet(zone.name, el('div.box.bad', el('strong', 'Made-up sample'), 'avalanche.org could not be reached. Do not use this rating.'), link(region?.obs ?? Av.CENTER_URL, 'Open the avalanche center'));
   const bands = BANDS_FT[zone.id], names = bands ? bandNames(bands) : ['Below treeline', 'Treeline', 'Alpine'];
   const body = [];
@@ -83,6 +85,7 @@ export function dangerSheet({ zone, sample, savedAt, product, failed, loading, r
       p.text && el('details', el('summary', 'Forecaster’s notes'), el('p', p.text))));
     if (product.discussion) body.push(el('details', el('summary', 'More discussion'), el('p', product.discussion)));
   }
+  if (pred) body.splice(old ? 1 : 0, 0, ...(pred.at(time) ? predicted(pred, time) : [])), body.push(...aheadRows(zone, product, pred, now));
   body.push(el('p', link(zone.link, `Read the full forecast (${zone.centerName || 'avalanche center'})`)), observations(region));
   openSheet(zone.name, body);
 }
@@ -117,6 +120,22 @@ const diyRows = (h, area, est) => {
 const sunNote = (h) => h.sunny > h.level && el('p', el('strong', `South and southwest: ${diyWord(h.sunny)}. `), 'Up one level for sun on a day forecast above freezing.');
 const missing = (est) => el('div.box.warn', el('strong', 'No DIY rating'), `${est?.why ?? (est?.partial ? `${est.partial} Nothing covers this time.` : 'Nothing covers this time.')} That does not mean low danger.`);
 
+// ---- DIY predictions in the centers' zones ----
+const TESTED = 'Tested on 227 past days at Turnagain and Hatcher Pass with the weather that really followed, which is better than any forecast: it matched the center’s rating 70% of the time a day ahead. Two days ahead it matched 45%, and read lower on almost half the days.';
+/** The prediction for one moment, with what it is made of. */
+function predicted(pred, time) {
+  const h = pred.at(time), cell = (v, f) => (v === null ? '–' : f(v));
+  return [el('div.box.diy', el('strong', `DIY prediction, not a forecast: ${diyWord(h.level)}`), `For ${dayTime(time)}. No avalanche center has rated this time. ${LAYERS_NOTE}`), sunNote(h),
+    el('p.mute', pred.seed ? `Starts from the center’s ${Av.LEVELS[pred.seed.level]}, which ${pred.seed.end > Date.now() ? 'ends' : 'ended'} ${dayTime(pred.seed.end)}, then adds forecast snow, wind and warmth. Read the new official forecast once it is out.` : 'The center has given no rating in the last week, so this comes from modeled snow, wind and warmth alone.'),
+    el('div.bands', [['New snow', h.snow.used, inches], ['Ridge wind', h.wind.used, (x) => `${Math.round(x)} mph`], [`Warmest, at ${pred.place.ridge.toLocaleString()} ft`, h.temp.used, (x) => `${Math.round(x)}°F`]].map(([name, v, f]) => el('div', el('span', name), el('strong', cell(v, f))))),
+    el('p.mute', `Forecast for up to 24 hours before that time, at one point in the middle of the zone. ${TESTED}`)];
+}
+/** Danger 24 and 48 hours from now: the center's own where it has one, else the DIY prediction. */
+function aheadRows(zone, product, pred, now) {
+  const rows = [24, 48].map((h) => { const t = now + h * HOUR - 6e4, n = Av.levelAt(zone, product, t, now), d = n ? null : pred.at(t); return el('div', el('span', `+${h} h · ${at(t, { weekday: 'short', hour: 'numeric' })}`), n ? chip(n) : d ? diyChip(d.sunny) : el('span.mute', 'No rating'), el('span.mute', n ? 'Official outlook' : d ? 'DIY prediction' : '')); });
+  return [el('h3', 'Looking ahead'), el('div.bands', { id: 'ahead-rows' }, rows)];
+}
+
 export function diySheet({ diy: area, est, time, retry }) {
   const h = est?.at(time), body = [notForecast(area.official ? `This station is inside the official ${area.official} zone: use the official forecast there. This estimate is only for the part of the circle that no avalanche center covers.` : est ? undefined : '')];
   if (!est) body.push(el('p.mute', 'Loading the station…'));
@@ -132,8 +151,8 @@ export function diySheet({ diy: area, est, time, retry }) {
     const g = est.gust(time), start = Wx.alaskaMidnight(Date.now()) + 12 * HOUR, days = Array.from({ length: 6 }, (_, i) => start + i * 24 * HOUR).map((t) => [t, est.at(t)]).filter((d) => d[1]);
     if (g !== null) body.push(el('p.mute', `Model gusts reach ${Math.round(g)} mph.`));
     const past = [3, 2, 1].map((i) => { const t = start - i * 24 * HOUR, d = est.at(t); return [t, d && !(d.level === 1 && d.snow.model === null) ? d : null]; }); // a station alone never gives Low
-    body.push(el('h3', 'At noon each day'), el('div.bands', days.map(([t, d]) => el('div', el('span', at(t, { weekday: 'short', month: 'short', day: 'numeric' })), diyChip(d.level)))),
-      el('h3', 'Past three days, recalculated'), el('div.bands', { id: 'diy-past' }, past.map(([t, d]) => el('div', el('span', at(t, { weekday: 'short', month: 'short', day: 'numeric' }), d && d.snow.station === null && d.wind.station === null && el('span.mute', ' model only')), d ? diyChip(d.level) : el('span.mute', 'No data')))),
+    if (SWITCH.forward) body.push(el('h3', 'At noon each day'), el('div.bands', days.map(([t, d]) => el('div', el('span', at(t, { weekday: 'short', month: 'short', day: 'numeric' })), diyChip(d.level)))));
+    if (SWITCH.backward) body.push(el('h3', 'Past three days, recalculated'), el('div.bands', { id: 'diy-past' }, past.map(([t, d]) => el('div', el('span', at(t, { weekday: 'short', month: 'short', day: 'numeric' }), d && d.snow.station === null && d.wind.station === null && el('span.mute', ' model only')), d ? diyChip(d.level) : el('span.mute', 'No data')))),
       el('p.mute', 'At noon, worked out now from station readings and the weather model with today’s rules. Not what the app showed then, and not an official forecast.'));
   }
   if (est?.silent?.length && est.read) body.push(el('p.mute', `Not read this time: ${est.silent.join(', ')}. The other stations are used.`));
@@ -142,11 +161,13 @@ export function diySheet({ diy: area, est, time, retry }) {
   openSheet(`DIY · ${area.name}`, body);
 }
 
+export const anyDiy = () => SWITCH.zones || SWITCH.forward;
 export function diyAbout() {
   const flip = (v) => () => { Diy.turn(v); location.reload(); };
-  openSheet('DIY areas', notForecast('Only for ground no avalanche center covers.'), el('p', `${Diy.DIY.length} circles of ${Diy.MILES} miles around weather stations: ${Diy.DIY.map((a) => a.name).join(', ')}. Where a circle overlaps an official zone, the official forecast is used.`),
-    el('p.mute', CHECKED), el('p', 'For people who already make their own avalanche calls in the field.'),
-    el('button.main.wide', { type: 'button', id: 'diy-flip', onclick: flip(!Diy.isOn()) }, Diy.isOn() ? 'Turn DIY areas off, on this phone' : 'Turn DIY areas on'));
+  const phone = Diy.isOn('any');
+  openSheet('DIY danger', notForecast('It fills in only where or when no avalanche center has a rating.'), SWITCH.zones && el('p', `${Diy.DIY.length} circles of ${Diy.MILES} miles around weather stations: ${Diy.DIY.map((a) => a.name).join(', ')}. Where a circle overlaps an official zone, the official forecast is used.`), SWITCH.zones && el('p.mute', CHECKED),
+    SWITCH.forward && el('p', 'Predictions: tap +24 h or +48 h on the map. In the avalanche centers’ zones they start from the latest official rating and add forecast snow, wind and warmth. Dashed outlines and the word DIY mark them. An official rating always wins.'), SWITCH.forward && el('p.mute', TESTED), el('p', 'For people who already make their own avalanche calls in the field.'),
+    el('button.main.wide', { type: 'button', id: 'diy-flip', onclick: flip(!phone) }, phone ? 'Turn DIY off, on this phone' : 'Turn DIY on'));
 }
 function diyDanger({ area, est }, k, { samples, spacing }, time, pass) {
   const on = (s) => s.diy === k, enter = time + pass[samples.findIndex(on)], h = est?.at(enter), head = el('p.zone', el('strong', `DIY · ${area.name}`), el('span.mute', ` · ${mi(Plan.lengthWhere(samples, spacing, on))}, from ${clock(enter)}`));
@@ -210,7 +231,7 @@ export function lineSheet({ route, time }) {
   body.push(profile(route, [{ parts: flags.find((f) => f.key === 'above')?.parts ?? [], color: '#ffd166' }, { parts: zones.flatMap((z) => z.problems.flatMap((p) => p.parts)), color: '#f7941e' }]));
 
   body.push(el('h3', 'Danger on this line'));
-  for (const z of zones) body.push(...zoneDanger(z, route, many));
+  for (const z of zones) { body.push(...zoneDanger(z, route, many)); if (z.pred?.at(z.enter)) body.push(...predicted(z.pred, z.enter)); }
   own.forEach((d, k) => body.push(...diyDanger(d, k, route, time, pass)));
   if (bare) body.push(el('div.box.warn', el('strong', `No forecast zone · ${zones.length || own.length ? mi(bare) : 'the whole line'}`), 'No avalanche center covers this ground. That does not mean low danger.'));
 

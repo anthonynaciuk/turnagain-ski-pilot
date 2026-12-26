@@ -12,7 +12,7 @@ const browser = await chromium.launch({ proxy, args: ['--use-angle=swiftshader',
 const iso = (h) => new Date(Date.now() + h * 36e5).toISOString().slice(0, 19), cors = { 'access-control-allow-origin': '*' };
 const forecast = JSON.parse(readFileSync(new URL('./fixtures/product-187829.json', import.meta.url)));
 
-async function open({ endsIn = 20, ack = true, intro = false, storm = false, wait = null, liveDanger = false, fail = false, diy = false, home = false, site = base } = {}) {
+async function open({ endsIn = 20, ack = true, intro = false, storm = false, wait = null, liveDanger = false, fail = false, diy = false, home = false, site = base, switches = null } = {}) {
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: +(process.env.DSF ?? 1), hasTouch: true, isMobile: true })).newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
@@ -41,6 +41,7 @@ async function open({ endsIn = 20, ack = true, intro = false, storm = false, wai
     for (const v of q.get('hourly').split(',')) for (const [k, m] of (models ?? ['']).entries()) hourly[models ? `${v}_${m}` : v] = time.map((_, i) => (m.startsWith('ncep') && i > 70 ? null : value[v] * (1 + k * 0.3)));
     r.fulfill({ headers: cors, json: n > 1 ? lats.map((la, i) => ({ elevation: 400, hourly: storm ? { ...hourly, ...sky(la, lons[i]) } : hourly })) : { elevation: 400, hourly } });
   });
+  if (switches) await page.route('**/switches.txt', (r) => r.fulfill({ contentType: 'text/plain', body: switches }));
   await page.goto(site + '?test');
   if (wait) await page.waitForFunction(wait); // the first intro card, before its button unlocks
   await page.waitForSelector('#hour:not([disabled])');
@@ -134,6 +135,36 @@ const scenarios = {
       assert.deepEqual(await p.evaluate(async () => [await caches.has('maps-v1'), await caches.has('shell-v1'), (await navigator.serviceWorker.getRegistrations()).length]), [false, false, 0], 'removing the last area clears everything');
     } finally { server.closeAllConnections(); server.close(); }
     p.errors.length = 0; // files outside the saved area fail to load, as expected
+    return p;
+  },
+  async ahead() { // predictions in the centers' zones at +24 and +48 h: real outlines and ratings, made-up weather
+    const p = await open({ liveDanger: true, diy: true, home: true }), text = (q) => p.textContent(q);
+    const zones = () => p.evaluate(() => Object.fromEntries(window.__map.querySourceFeatures('zones').map((f) => [f.properties.id, `${f.properties.level}${f.properties.own ? ' DIY' : ''}`])));
+    const go = async (h) => { await p.click(`#jump [data-h="${h}"]`); await settle(p); return zones(); };
+    await p.waitForFunction(() => window.__map.getSource('zones') && window.__map.querySourceFeatures('zones').length > 0, null, { timeout: 30000 }); await p.waitForTimeout(2500);
+    const now = await go(0); await shot(p, 'ahead-0'); assert.ok(Object.values(now).every((v) => !/DIY/.test(v)), 'now is only ever official');
+    const day = await go(24); await shot(p, 'ahead-24'); const two = await go(48); await shot(p, 'ahead-48'); console.log('now', JSON.stringify(now), '+24', JSON.stringify(day), '+48', JSON.stringify(two));
+    assert.equal(Object.keys(two).length, 8); assert.ok(Object.values(two).every((v) => /^[1-5]/.test(v)), 'every zone has a danger two days out');
+    assert.equal(await p.getAttribute('#jump [data-h="48"]', 'aria-pressed'), 'true');
+    for (const k of ['cloud', 'snow', 'wind']) { await p.click(`[data-wx=${k}]`); await settle(p); await shot(p, `ahead-${k}`); assert.deepEqual(await zones(), two); } await p.click('[data-wx=wind]');
+    await p.evaluate(() => { const e = document.querySelector('#hour'); e.value = e.max; e.dispatchEvent(new Event('input')); }); await settle(p); assert.ok(Object.values(await zones()).every((v) => v === '0'), 'nothing past 48 hours');
+    await go(48); await p.selectOption('#region', 'seward'); await p.waitForFunction(() => /^DIY prediction: /.test(document.querySelector('#danger').textContent), null, { timeout: 20000 }); await settle(p); await shot(p, 'ahead-pill');
+    await p.click('#danger'); await p.waitForTimeout(300); const s = await sheet(p); assert.match(s, /DIY prediction, not a forecast/); assert.match(s, /weak layers/); assert.match(s, /LOOKING AHEAD/i); await shot(p, 'ahead-sheet'); await p.click('#s-close');
+    await route(p, 'seward', [-149.4, 60.18], [-149.42, 60.2]); await p.click('#b-check'); assert.match(await sheet(p), /No danger rating|No rating for this time/i); assert.match(await sheet(p), /DIY prediction, not a forecast/); await p.click('#s-close'); await p.click('#clear');
+    await p.click('#jump [data-h="0"]'); assert.doesNotMatch(await text('#danger'), /DIY/);
+    return p;
+  },
+  async switches() { // each of the owner's three switches takes its feature away everywhere
+    const live = { liveDanger: true, diy: true, home: true }, file = (z, f, b) => `DIY zones: ${z}\nForward predictions: ${f}\nBackward predictions: ${b}\n`;
+    const own = (p) => p.evaluate(() => window.__map.querySourceFeatures('zones').filter((f) => f.properties.own).length), rings = (p) => p.evaluate(() => window.__map.querySourceFeatures('diy').length), ready = async (p) => { await p.waitForFunction(() => window.__map.getSource('zones') && window.__map.querySourceFeatures('zones').length > 0, null, { timeout: 30000 }); await p.waitForTimeout(2500); await p.click('#jump [data-h="48"]'); await settle(p); };
+    const card = async (p) => { await p.selectOption('#region', 'diy-moraine'); await p.click('#jump [data-h="0"]'); await p.waitForFunction(() => /^DIY: (?!load)/.test(document.querySelector('#danger').textContent), null, { timeout: 30000 }); await p.click('#danger'); await p.waitForFunction(() => /weather model|Last 24 hours/.test(document.querySelector('#s-body').textContent)); const s = await sheet(p); await p.click('#s-close'); return s; };
+    let p = await open({ ...live, switches: file('off', 'on', 'on') }); await ready(p);
+    assert.equal(await rings(p), 0); assert.ok(await own(p) > 0); assert.equal(await p.$$eval('#region option', (o) => o.filter((x) => /DIY/.test(x.textContent)).length), 0); await p.click('#b-diy'); assert.doesNotMatch(await sheet(p), /circles of/); await p.close();
+    p = await open({ ...live, switches: file('on', 'off', 'on') }); await ready(p);
+    assert.ok(await rings(p) > 0); assert.equal(await own(p), 0); let s = await card(p); assert.doesNotMatch(s, /noon each day/i); assert.match(s, /past three days/i);
+    await p.click('#jump [data-h="24"]'); assert.match(await p.textContent('#danger'), /DIY: no rating/); await p.close();
+    p = await open({ ...live, switches: file('on', 'on', 'off') }); await ready(p); assert.ok(await own(p) > 0); s = await card(p); assert.match(s, /noon each day/i); assert.doesNotMatch(s, /past three days/i); await p.close();
+    p = await open({ ...live, switches: file('off', 'off', 'off') }); await ready(p); assert.equal(await rings(p) + await own(p), 0); assert.equal(await p.isHidden('#b-diy'), true); assert.equal(await p.$('#zone-own'), null); await shot(p, 'switches-off');
     return p;
   },
   async middle() { // a middle point sends the line up Lost Couloir, can be dragged, cancelled and removed

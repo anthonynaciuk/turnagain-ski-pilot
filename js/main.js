@@ -12,6 +12,7 @@ import { $, el } from './dom.js';
 import * as Store from './store.js';
 import { ALL_VIEW, AREA, ASSUMED_BANDS, BANDS_FT, DETAIL, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, cellsIn, detailed, inArea, middle, regionAt } from './regions.js';
 import * as Diy from './diy.js';
+import * as Predict from './predict.js';
 import * as Saved from './saved.js';
 import * as Offline from './offline.js';
 import { offerIntro } from './intro.js';
@@ -120,9 +121,10 @@ async function loadDanger() {
   const mine = danger;
   mine.loading = true;
   try { mine.product = await Av.loadProduct(mine.zone.center, id); mine.zone = Av.withText(mine.zone, mine.product); } catch (e) { console.warn(e); mine.failed = true; }
+  mine.pred = await Predict.forZone(mine.zone, mine.product);
   mine.loading = false;
   if (job === zoneJob) { showDanger(); showFlags(); }
-  if ($('sheet').open && sheetFor === mine) Sheets.dangerSheet(mine); // opened before the forecast arrived
+  if ($('sheet').open && sheetFor === mine) Sheets.dangerSheet({ ...mine, time: picked() }); // opened before the forecast arrived
 }
 const savedText = (t) => new Date(t).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', ...(Date.now() - t > 72e6 && { month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit' }); // with the date once it is not today’s
 function showDanger() {
@@ -134,10 +136,14 @@ function showDanger() {
     status = !danger.est ? 'DIY: loading…' : mine ? `DIY: ${Av.LEVELS[mine.level]}${mine.level === 1 ? ' (new snow, wind)' : ''}` : 'DIY: no rating';
     full = `${danger.diy.name}, personal DIY estimate, not a forecast. ${status}`;
   }
-  if (z) {
+  const t = picked(), guess = danger.pred?.at(t), later = z && !sample && t > Date.now() + Plan.HOUR ? Av.levelAt(z, product, t) : 0;
+  if (guess) { status = `DIY prediction: ${Av.LEVELS[guess.level]}`; full = `${z.name}, personal DIY prediction, not a forecast. ${Av.LEVELS[guess.level]}`; }
+  else if (z && !sample && t > Date.now() + Plan.HOUR && !later) { status = 'No rating for this time'; full = `${z.name}: no danger rating for this time`; }
+  else if (z) {
     status = z.label; full = `${z.label} avalanche danger`;
     if (sample) full = status = `SAMPLE, not a forecast: ${z.label}`;
     else if (!z.current) full = status = product?.expires && +product.expires < Date.now() ? 'Forecast expired' : loading ? 'Loading…' : product?.type === 'summary' ? 'Summary, no rating' : 'No danger rating';
+    if (later && product?.expires && t >= +product.expires) { status = `${Av.LEVELS[later]} · outlook`; full = `${Av.LEVELS[later]}, the center’s outlook for the next day`; }
     if (z.fromText) { status += ' (from text)'; full += ', read from the written summary'; }
     if (z.warning && !sample) { status += ' · Avalanche warning'; full += ', avalanche warning'; }
   }
@@ -145,13 +151,13 @@ function showDanger() {
   if (z && old) { status += ` · saved ${savedText(old)}`; full += `, saved ${savedText(old)}, no connection to the forecast service`; }
   text.textContent = status;
   pill.setAttribute('aria-label', full);
-  pill.classList.toggle('diy', !!danger.diy);
-  pill.classList.toggle('not-current', !danger.diy && (!z?.current || !!sample || !!z.fromText));
-  icon.replaceChildren(danger.diy ? Sheets.diyRose(mine, 34) : Sheets.dangerRose(danger, 34));
+  pill.classList.toggle('diy', !!danger.diy || !!guess);
+  pill.classList.toggle('not-current', !danger.diy && (!!guess || !z?.current || !!sample || !!z.fromText));
+  icon.replaceChildren(danger.diy || guess ? Sheets.diyRose(danger.diy ? mine : guess, 34) : Sheets.dangerRose({ ...danger, time: t }, 34));
   pill.disabled = !z && !danger.diy;
   pill.hidden = regional(); // zoomed out there is no one zone to rate
 }
-$('danger').onclick = () => { if (danger?.diy) showOwn(danger.diy); else if (danger?.zone) { sheetFor = danger; Sheets.dangerSheet(danger); } };
+$('danger').onclick = () => { if (danger?.diy) showOwn(danger.diy); else if (danger?.zone) { sheetFor = danger; Sheets.dangerSheet({ ...danger, time: picked() }); } };
 
 // ---- weather layers and the time slider ----
 /** Hours of snow the layer adds up from the slider's time: 24, or fewer where the forecast ends. */
@@ -221,6 +227,7 @@ function showWet(h) {
   src.play(); src.pause();
 }
 if (Diy.isOn()) Diy.loadDiy(); // first in line: it is small, and the big grids can use up the free limit
+Predict.load();
 const wideWeather = areasShown.then(() => Wx.loadSky(MAP_BOUNDS, [...REGIONS, ...Diy.DIY].map(middle))) /* always all of them, so that the DIY switch costs no new weather */;
 wideWeather.then(async (s) => { await loaded; sky = s; showWeather(); });
 const goRegional = () => map.fitBounds(everywhere, { duration: 0, padding: around });
@@ -237,15 +244,23 @@ async function startWeather() {
   $('days').replaceChildren();
   for (let i = g.first; last - i >= 12; i += 24) { // the feed starts at Alaska midnight
     const s = el('span', i > g.first ? new Date(g.times[i] + 12 * 36e5).toLocaleDateString('en-US', { timeZone: Wx.TZ, weekday: 'short', day: 'numeric' }) : 'Today');
-    s.onclick = () => { slider.value = i > g.first ? Math.min(last, i + 12) : Math.max(g.first, g.times.findLastIndex((t) => t <= Date.now())); showWeather(); showFlags(); paintZones(); paintOwn(); }; // noon that day
+    s.onclick = () => { slider.value = i > g.first ? Math.min(last, i + 12) : Math.max(g.first, g.times.findLastIndex((t) => t <= Date.now())); moved(); }; // noon that day
     s.style.left = along((i - g.first) / (last - g.first));
     $('days').append(s);
   }
-  showWeather();
-  showFlags();
+  showVia();
+  moved();
 }
-$('hour').addEventListener('input', () => { showWeather(); showFlags(); paintZones(); paintOwn(); if (danger?.diy) showDanger(); });
+/** Everything that follows the slider: clouds, snow, wind and danger, official and DIY. */
+function moved() {
+  showWeather(); showFlags(); paintZones(); paintOwn(); if (danger) showDanger();
+  for (const b of $('jump').children) b.setAttribute('aria-pressed', +$('hour').value === hourAhead(+b.dataset.h));
+}
+const hourAhead = (h) => Math.max(grid.first, grid.times.findLastIndex((t) => t <= Date.now() + h * Plan.HOUR));
+$('hour').addEventListener('input', moved);
+for (const b of $('jump').children) b.onclick = () => { $('hour').value = hourAhead(+b.dataset.h); moved(); };
 $('b-diy').onclick = () => Sheets.diyAbout();
+$('b-diy').hidden = !Sheets.anyDiy();
 for (const b of document.querySelectorAll('[data-wx]')) b.onclick = () => {
   if (b.dataset.wx === 'cloud' && !regional()) { kind = 'cloud'; goRegional(); }
   else kind = kind === b.dataset.wx ? null : b.dataset.wx;
@@ -287,16 +302,16 @@ function arrive() {
 // ---- official forecast zones, colored by danger, while zoomed out ----
 let outlines = null, asked = false, savedAt = null, checking = true;
 const CENTERS = new Set(REGIONS.map((r) => r.center));
-$('zone-legend').append(el('b', 'Danger'), el('div', Av.COLORS.slice(1).map((c, i) => { const e = el('i'); e.style.background = c; if (i === 4) e.style.outline = '1px solid #fff'; return e; })), (() => { const e = el('i'); e.style.background = Av.COLORS[0]; return e; })(), 'none', el('span', { id: 'zone-when', hidden: true }));
+$('zone-legend').append(el('b', 'Danger'), el('div', Av.COLORS.slice(1).map((c, i) => { const e = el('i'); e.style.background = c; if (i === 4) e.style.outline = '1px solid #fff'; return e; })), (() => { const e = el('i'); e.style.background = Av.COLORS[0]; return e; })(), 'none', (Diy.isOn() || Predict.allowed()) && el('span', { id: 'zone-own' }, '- - DIY'), el('span', { id: 'zone-when', hidden: true }));
 function paintZones() {
   const on = regional() && !!outlines;
   $('zone-legend').hidden = !on && !(regional() && Diy.isOn());
   $('zone-when').hidden = !on || !savedAt;
   if (savedAt) $('zone-when').textContent = `Saved ${savedText(savedAt)}, ${checking ? 'updating…' : 'could not update'}`;
   if (!on || !map.getSource('zones')) return;
-  map.getSource('zones').setData({ type: 'FeatureCollection', features: outlines.map(({ f, zone, product }) => {
-    const n = Av.levelAt(zone, product, picked());
-    return { type: 'Feature', properties: { id: zone.id, level: n, color: Av.COLORS[n], line: n === 5 ? '#fff' : n ? Av.COLORS[n] : '#dfe6ec' }, geometry: f.geometry };
+  map.getSource('zones').setData({ type: 'FeatureCollection', features: outlines.map(({ f, zone, product, pred }) => {
+    const guess = pred?.at(picked()), n = guess ? guess.sunny : Av.levelAt(zone, product, picked());
+    return { type: 'Feature', properties: { id: zone.id, level: n, ...(guess && { own: 1 }), color: Av.COLORS[n], line: n === 5 ? '#fff' : n ? Av.COLORS[n] : '#dfe6ec' }, geometry: f.geometry };
   }) });
   areasUp();
 }
@@ -321,6 +336,7 @@ async function loadOutlines() {
   paintZones();
   await Promise.all(outlines.map(async (o) => {
     try { o.product = await Av.loadProduct(o.zone.center, o.zone.id); o.zone = Av.withText(o.zone, o.product); } catch (e) { console.warn('Forecast zone:', e); }
+    o.pred = await Predict.forZone(o.zone, o.product);
   }));
   paintZones();
 }
@@ -425,6 +441,7 @@ async function attach(r) {
     if (r.diy.length) { const all = await Diy.loadDiy(); for (const d of r.diy) d.est = all.get(d.area.id); }
     if (!sample) await Promise.all(r.zones.map(async (z) => {
       try { z.product = await Av.loadProduct(z.zone.center, z.zone.id); z.zone = Av.withText(z.zone, z.product); } catch (e) { z.failed = true; console.warn(e); }
+      z.pred = await Predict.forZone(z.zone, z.product);
     }));
   })];
   for (const s of r.samples) { s.far = !inArea(s.lon, s.lat); s.bare = !detailed(s.lon, s.lat); }
@@ -451,6 +468,7 @@ $('b-time').onclick = () => route && Sheets.timelineSheet({ route, time: picked(
 
 /** The middle point: the line goes through it. The button adds it with the next tap, or takes it away. */
 function showVia() {
+  $('jump').hidden = !grid || pins.length === 1 || adding; // out of the way while a point is being picked
   $('save').hidden = pins.length !== 1 && !(pins.length === 2 && route);
   $('save').textContent = pins.length === 1 ? 'Save this place' : 'Save line';
   $('via').hidden = pins.length < 2;

@@ -83,8 +83,9 @@ export function solar(time, dayHighF) {
  * snow settles. Station wind should be gusts: sheltered sensors read far below the ridge (see tools/diy-check.mjs). Temperatures
  * are already moved to ridge height. `seen` is the index of the last hour the station could have reported.
  * Each hour uses the higher of station and model; hours after `seen` are forecast only.
+ * `seed`: an official level that held until just before `times` starts. It then fades like any other day's.
  */
-export function estimate({ times, station, model, seen }) {
+export function estimate({ times, station, model, seen, seed = 0 }) {
   const depth = steady(station.depth), water = (station.water ?? []).map(steady), hours = times.map((t, h) => {
     const a = Math.max(0, h - 23), past = Math.min(h, seen), sum = (from, to) => { let s = 0; for (let i = from; i <= to; i++) s += model.snow[i] ?? 0; return s; };
     const fell = past > a ? depth.slice(Math.max(0, a - 1), past + 1) : [], has = fell.some((d) => d !== null) || (!!station.gauge && past > a && water.some((w) => w.slice(a, past + 1).some((d) => d !== null)));
@@ -96,7 +97,7 @@ export function estimate({ times, station, model, seen }) {
     const wind = pick('wind'), temp = pick('temp');
     return { t, snow, wind, temp, raw: wind.used === null || temp.used === null ? null : levelFrom(wind.used, snow.used, temp.used) };
   });
-  const ok = hours.filter((x) => x.raw !== null), levels = replay(ok.map((x) => x.raw), ok.map((x) => x.snow.used));
+  const ok = hours.filter((x) => x.raw !== null), levels = seed ? replay([seed, ...ok.map((x) => x.raw)], [0, ...ok.map((x) => x.snow.used)]).slice(1) : replay(ok.map((x) => x.raw), ok.map((x) => x.snow.used));
   ok.forEach((x, i) => { x.level = levels[i]; });
   const day = (t) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Anchorage', dateStyle: 'short' }).format(t), highs = new Map();
   times.forEach((t, h) => highs.set(day(t), higher(highs.get(day(t)) ?? null, model.temp[h] ?? null)));

@@ -53,11 +53,40 @@ End points were picked from the elevation data, because the open data has no poi
 
 Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where they exist: Hatch Peak 1.0 mi, Marmot 1.4 mi, Gold Mint valley 7.4 mi, Girls Mountain 4.3 mi.
 
+## Switches for everyone
+
+`switches.txt` holds three on/off switches that work for everyone who uses the app: **DIY zones**, **Forward predictions** and **Backward predictions**. To flip one:
+
+1. Signed in to GitHub, open <https://github.com/anthonynaciuk/turnagain-ski-pilot/edit/main/switches.txt>.
+2. Change `on` to `off`, or back.
+3. Tap **Commit changes**, then confirm.
+
+GitHub republishes the site in a few minutes, and each phone picks it up the next time the app is opened. A phone without signal keeps the switches it last read. A line the app cannot read counts as off. With a switch off, that feature is gone from the map, the cards, the line check and saved lines. Off does not hide the code: this repository is public.
+
+## Predictions in the avalanche centers' zones
+
+**DIY, not a forecast.** *Now*, *+24 h* and *+48 h* on the map move the slider, so clouds, snow, wind and danger all show the same time. Where a center has a rating or a next-day outlook for that time, it is shown. Only where it has none does a DIY prediction fill in, up to 48 hours ahead, marked with a dashed outline, a lighter fill and the word DIY. *Now* is never filled in: without a current rating it stays gray.
+
+- It starts from the center's latest rating (the highest elevation band) and holds that until it ends. After that the rules below apply: the snow and wind table, warmth, spring sun and the fade. Only weather after the rating ended counts, because the forecaster already knew the rest. With no rating in the last week it uses the weather alone.
+- Weather is the Open-Meteo model at one point in the middle of each zone, at the 85th percentile of its ground height. A big zone such as Turnagain can differ a lot from end to end.
+- A saved line can be held back by a prediction, never carried by one.
+
+**Checked against real ratings** (`tools/predict-check.mjs`, Tincan and Independence Mine since November 2025). Station readings stood in for a perfect weather forecast, so the real thing will do worse.
+
+| | Same level | Within one | Lower | Higher | "No change" would match |
+|---|---|---|---|---|---|
+| Turnagain, a day ahead, 164 days | 70% | 99% | 18% | 13% | 68% |
+| Turnagain, two days ahead, 164 days | 42% | 99% | 51% | 7% | 49% |
+| Hatcher, a day ahead, 63 days | 70% | 100% | 13% | 17% | 68% |
+| Hatcher, two days ahead, 42 days | 57% | 100% | 24% | 19% | 52% |
+
+A day ahead it is barely better than assuming no change: of the 35 days when a center raised its rating, it saw 7 coming. Two days ahead it reads low about half the time at Turnagain, mostly because Moderate and Considerable fade sooner in these rules than in the centers' ratings.
+
 ## DIY areas
 
 The app always opens zoomed out on every area: the avalanche centers' zones and the DIY areas together.
 
-**A personal rule of thumb, not an avalanche forecast.** It counts new snow, wind and warmth. It knows nothing about buried weak layers. It is on when the app opens. Turn it off under *DIY areas* at the bottom of the map; the choice stays on that phone. Each station then has a dot, a **dashed** ring and a light fill in the same danger colors as the official zones, following the slider: the highest level on any aspect, gray without a rating. Where a ring overlaps an official zone, only the zone's color shows.
+**A personal rule of thumb, not an avalanche forecast.** It counts new snow, wind and warmth. It knows nothing about buried weak layers. It is on when the app opens. Turn all DIY danger off under *DIY areas* at the bottom of the map; the choice stays on that phone. Each station then has a dot, a **dashed** ring and a light fill in the same danger colors as the official zones, following the slider: the highest level on any aspect, gray without a rating. Where a ring overlaps an official zone, only the zone's color shows.
 
 | Station | Height | Wind sensor | To the nearest official zone |
 |---|---|---|---|

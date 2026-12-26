@@ -20,6 +20,7 @@
 <link rel="modulepreload" href="js/landcover.js">
 <link rel="modulepreload" href="js/offline.js">
 <link rel="modulepreload" href="js/plan.js">
+<link rel="modulepreload" href="js/predict.js">
 <link rel="modulepreload" href="js/regions.js">
 <link rel="modulepreload" href="js/route.js">
 <link rel="modulepreload" href="js/safety.js">
@@ -27,6 +28,7 @@
 <link rel="modulepreload" href="js/sheets.js">
 <link rel="modulepreload" href="js/store.js">
 <link rel="modulepreload" href="js/style.js">
+<link rel="modulepreload" href="js/switches.js">
 <link rel="modulepreload" href="js/terrain.js">
 <link rel="modulepreload" href="js/weather.js">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
@@ -56,6 +58,7 @@
 <div id="busy" role="status" hidden></div>
 
 <section id="panel">
+  <div id="jump" role="group" aria-label="Look ahead" hidden><button type="button" data-h="0">Now</button><button type="button" data-h="24">+24 h</button><button type="button" data-h="48">+48 h</button></div>
   <div id="route">
     <div><strong id="r-title">Tap the map to set your start</strong><span id="r-text"></span></div>
     <button id="clear" type="button" hidden>Clear</button>

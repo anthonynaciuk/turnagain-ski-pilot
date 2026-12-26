@@ -23,6 +23,8 @@ const text = (id, source, filter, size, paint = HALO, layout = {}, more = {}) =>
 const lineName = (id, source, filter, minzoom, paint) => text(id, source, filter, zoom(12, 10.5, 15, 13), paint,
   { 'text-field': ['get', 'name'], 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-letter-spacing': 0.04 }, { minzoom });
 
+/** A DIY prediction fills its zone at half the strength of an official rating. */
+const zoneFill = (full) => zoom(8, ['case', ['has', 'own'], full / 2, full], 10, 0);
 /** While Clouds is on, the ground turns a muted olive-brown so that gray haze and white cloud stand apart from it. */
 const GROUND = {
   gray: ['#2f3134', ['#c4c8cd', '#4a4e52', '#4a4e52', '#2c2f32']],
@@ -34,7 +36,7 @@ export function tint(map, brown) {
   map.setPaintProperty('relief', 'hillshade-highlight-color', light);
   // danger colors need more strength over white cloud and green snow
   const fill = zoom(8, brown ? 0.68 : 0.34, 10, 0);
-  map.setPaintProperty('zone-fill', 'fill-opacity', fill);
+  map.setPaintProperty('zone-fill', 'fill-opacity', zoneFill(brown ? 0.68 : 0.34));
   map.setPaintProperty('diy-fill', 'raster-opacity', fill);
   map.setPaintProperty('zone-line', 'line-width', brown ? 2.2 : 1.4);
   map.setPaintProperty('zone-case', 'line-width', brown ? 5 : 3);
@@ -95,9 +97,10 @@ export function buildStyle({ wetCanvas, bounds, demUrl, contourUrl, wxCanvas, wx
       { id: 'diy-case', type: 'line', source: 'diy', filter: ['has', 'ring'], paint: { 'line-color': '#0b1016', 'line-width': 3.4, 'line-opacity': 0.6 } },
       { id: 'diy-ring', type: 'line', source: 'diy', filter: ['has', 'ring'], paint: { 'line-color': ['get', 'line'], 'line-width': 1.7, 'line-dasharray': [4, 3] } },
       // Official forecast zones, colored by the day's danger, for when you are zoomed out. Gone before slope shading starts.
-      { id: 'zone-fill', type: 'fill', source: 'zones', maxzoom: 10, paint: { 'fill-color': ['get', 'color'], 'fill-opacity': zoom(8, 0.34, 10, 0) } },
+      { id: 'zone-fill', type: 'fill', source: 'zones', maxzoom: 10, paint: { 'fill-color': ['get', 'color'], 'fill-opacity': zoneFill(0.34) } },
       { id: 'zone-case', type: 'line', source: 'zones', maxzoom: 10, layout: round, paint: { 'line-color': '#0b1016', 'line-width': 3, 'line-opacity': zoom(9.2, 0.6, 10, 0) } },
-      { id: 'zone-line', type: 'line', source: 'zones', maxzoom: 10, layout: round, paint: { 'line-color': ['get', 'line'], 'line-width': 1.4, 'line-opacity': zoom(9.2, 1, 10, 0) } },
+      { id: 'zone-own', type: 'line', source: 'zones', maxzoom: 10, filter: ['has', 'own'], paint: { 'line-color': ['get', 'line'], 'line-width': 2, 'line-dasharray': [4, 3], 'line-opacity': zoom(9.2, 1, 10, 0) } }, // dashed: DIY
+      { id: 'zone-line', type: 'line', source: 'zones', maxzoom: 10, filter: ['!', ['has', 'own']], layout: round, paint: { 'line-color': ['get', 'line'], 'line-width': 1.4, 'line-opacity': zoom(9.2, 1, 10, 0) } },
       { id: 'slope', type: 'raster', source: 'slope', paint: { 'raster-opacity': 0.5, 'raster-resampling': 'nearest', 'raster-fade-duration': 0 } },
       { id: 'contour', type: 'line', source: 'contours', 'source-layer': 'contours', filter: ['all', ['==', ['get', 'level'], 0], ['>', ['get', 'ele'], 0]],
         paint: { 'line-color': '#e6ebf0', 'line-width': 0.6, 'line-opacity': zoom(11, 0.24, 13, 0.36, 15, 0.45) } },
