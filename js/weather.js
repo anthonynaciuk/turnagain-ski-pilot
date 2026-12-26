@@ -64,6 +64,9 @@ export function alaskaMidnight(t) {
   return Math.floor(t / 1000) * 1000 - (p.hour * 3600 + p.minute * 60 + p.second) * 1000;
 }
 
+/** When danger predictions stop: the end of the day two days after today, in Alaska. */
+export const dangerEnds = (now) => alaskaMidnight(alaskaMidnight(now) + 74 * 36e5); // 74: past midnight also when clocks change
+
 /** Invented weather in the API's own shape, so the fallback exercises the same parser. */
 export function sampleGrid(geo, now = Date.now()) {
   const t0 = alaskaMidnight(now) / 1000 - geo.past * 3600, { cols } = geo;
@@ -136,27 +139,39 @@ const ramp = (stops, x) => { // [[value, r, g, b, alpha], ...]
   }
   return stops.at(-1).slice(1);
 };
+/** Snowfall colors, the owner's order: [from inches, name, r, g, b, alpha]. 6, 10 and 16 in are also the steps in the DIY rules. */
+export const SNOW_BANDS = [[0, 'none', 74, 144, 255, 0], [0.1, 'faint blue', 74, 144, 255, 70], [1, 'blue', 45, 120, 255, 205], [3, 'green', 40, 185, 85, 215], [6, 'yellow', 255, 226, 40, 220], [10, 'orange', 255, 140, 20, 230], [16, 'red', 232, 36, 40, 235], [24, 'violet', 176, 70, 255, 245]];
 export const LAYERS = {
-  snow: { field: 'snowNext', stops: [[0.05, 120, 190, 255, 0], [0.3, 120, 190, 255, 110], [1, 120, 190, 255, 160], [6, 95, 160, 255, 220], [12, 150, 130, 255, 225], [24, 235, 170, 255, 240]] },
+  snow: { field: 'snowNext', stops: SNOW_BANDS.flatMap(([from, , ...rgb], i, all) => { const next = all[i + 1]?.[0]; return next ? [[from, ...rgb], [from + (next - from) * 0.88, ...rgb]] : [[from, ...rgb]]; }) }, // flat colors with a short blend
   wind: { field: 'gust', stops: [[10, 90, 220, 210, 0], [20, 90, 220, 210, 85], [35, 60, 200, 230, 145], [50, 130, 140, 255, 190], [70, 230, 130, 255, 215]] }
 };
-/** Marks on the snow legend, inches. 6, 10 and 16 are also the steps in the DIY rules. */
+/** Marks on the snow legend, inches: each stands where its color starts. */
 export const SNOW_MARKS = [0, 1, 3, 6, 10, 16, 24];
-/** CSS gradient with the map layer's own colors over `ground`, evenly spaced between the marks. */
-export function snowGradient(ground = [58, 61, 64]) {
-  const n = SNOW_MARKS.length - 1, out = [];
-  for (let k = 0; k <= n * 4; k++) {
-    const i = Math.min(n - 1, k >> 2), t = k / 4 - i, [r, g, b, a] = ramp(LAYERS.snow.stops, SNOW_MARKS[i] + t * (SNOW_MARKS[i + 1] - SNOW_MARKS[i])), q = a / 255;
-    out.push(`rgb(${[r, g, b].map((c, j) => Math.round(c * q + ground[j] * (1 - q))).join(' ')}) ${((100 * k) / (n * 4)).toFixed(1)}%`);
-  }
+const over = ([r, g, b, a], ground) => `rgb(${[r, g, b].map((c, j) => Math.round((c * a) / 255 + ground[j] * (1 - a / 255))).join(' ')})`;
+/** The map's color for an amount of snow, over dark ground. */
+export const snowColor = (inches, ground = [58, 61, 64]) => over(ramp(LAYERS.snow.stops, inches), ground);
+/** CSS gradient with the map layer's own colors, one equal stretch for each mark. */
+export function snowGradient() {
+  const n = SNOW_MARKS.length, out = [];
+  for (let k = 0; k <= n * 10; k++) { const i = Math.min(n - 1, Math.floor(k / 10)), to = SNOW_MARKS[i + 1] ?? 32; out.push(`${snowColor(SNOW_MARKS[i] + (k / 10 - i) * (to - SNOW_MARKS[i]))} ${((10 * k) / n).toFixed(1)}%`); }
   return `linear-gradient(90deg, ${out.join(', ')})`;
 }
 const F = 96, G = F + 1;
+/** How much the finer grid counts at a place: 1 inside the test area, easing to 0 at its edge. */
+const fineShare = (a, b) => smooth(clamp(Math.min(a, 1 - a, b, 1 - b) * 10));
+/** Weather at one place exactly as the layers draw it, or null off the map. */
+export function spotAt(sky, h, fine, hf, lon, lat) {
+  const [u, w] = place(sky.geo, lon, lat);
+  if (u < 0 || u > 1 || w < 0 || w > 1) return null;
+  const k = fineShare(...place(fine.geo, lon, lat)), far = weatherAt(sky, h, lon, lat), near = weatherAt(fine, hf, lon, lat), out = k < 0.5 ? { ...far } : { ...near };
+  for (const f of ['cloud', 'snowNext', 'wind', 'gust']) out[f] = mix(far[f], near[f], k);
+  return out;
+}
 /** One value over the whole map on a G x G lattice: the coarse grid, with the finer one taking over in the test area. */
 function blended(far, near, sky, fine) {
   const out = new Float32Array(G * G), g = sky.geo, f = fine.geo;
   for (let y = 0, i = 0; y < G; y++) for (let x = 0; x < G; x++, i++) {
-    const u = x / F, w = y / F, a = (g.W + u * (g.E - g.W) - f.W) / (f.E - f.W), b = (g.y0 + w * (g.y1 - g.y0) - f.y0) / (f.y1 - f.y0), k = smooth(clamp(Math.min(a, 1 - a, b, 1 - b) * 10));
+    const u = x / F, w = y / F, a = (g.W + u * (g.E - g.W) - f.W) / (f.E - f.W), b = (g.y0 + w * (g.y1 - g.y0) - f.y0) / (f.y1 - f.y0), k = fineShare(a, b);
     out[i] = (k < 1 ? (1 - k) * interpolate(far, u, w, g) : 0) + (k ? k * interpolate(near, a, b, f) : 0);
   }
   return out;

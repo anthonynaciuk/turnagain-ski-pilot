@@ -63,7 +63,11 @@ const center = () => { const c = map.getCenter(); return [c.lng, c.lat]; };
 const regional = () => map.getZoom() < REGIONAL;
 const skyHour = () => Math.max(0, sky.times.findLastIndex((t) => t <= picked()));
 /** Weather at the middle of the map: the finer grid inside the test area, the coarse one everywhere else. */
-const atCenter = () => { const at = center(); return inArea(...at) ? { at, ...Wx.weatherAt(grid, +$('hour').value, ...at) } : sky && { at, ...Wx.weatherAt(sky, skyHour(), ...at) }; };
+const atCenter = () => {
+  const at = center();
+  if (grid && sky) { const w = Wx.spotAt(sky, skyHour(), grid, +$('hour').value, ...at); return w && { at, ...w }; }
+  return grid && inArea(...at) ? { at, ...Wx.weatherAt(grid, +$('hour').value, ...at) } : null;
+};
 const picked = () => grid?.times[+$('hour').value] ?? Date.now();
 
 // ---- trails, water, names and trees, loaded cell by cell as you move ----
@@ -163,7 +167,7 @@ $('danger').onclick = () => { if (danger?.diy) showOwn(danger.diy); else if (dan
 /** Hours of snow the layer adds up from the slider's time: 24, or fewer where the forecast ends. */
 const ahead = () => Math.min(24, grid.times.length - 1 - +$('hour').value);
 const along = (f) => `calc(11px + ${f} * (100% - 22px))`; // where the slider's handle sits at a share of its range
-Wx.SNOW_MARKS.forEach((m, i, a) => { const b = el('b', i === a.length - 1 ? `${m}+` : `${m}`); b.style.left = `${3 + (92 * i) / (a.length - 1)}%`; $('snow-legend').lastElementChild.append(b); });
+Wx.SNOW_MARKS.forEach((m, i, a) => { const b = el('b', i === a.length - 1 ? `${m}+` : `${m}`); b.style.left = `${Math.max(2.5, (100 * i) / a.length)}%`; $('snow-legend').lastElementChild.append(b); });
 $('snow-legend').lastElementChild.style.background = Wx.snowGradient();
 function showAhead() {
   const on = kind === 'snow', s = $('hour'), n = ahead(), range = s.max - s.min, from = (s.value - s.min) / range;
@@ -181,7 +185,19 @@ function readout() {
   const w = atCenter(), text = w && { cloud: `${Wx.skyWord(w.cloud)} · ${Math.round(w.cloud)}% cloud`, snow: `${w.snowNext < 1 ? w.snowNext.toFixed(1) : Math.round(w.snowNext)} in snow, next ${ahead()} h`, wind: `${Wx.compass(w.dir)} ${Math.round(w.wind)}, gusts ${Math.round(w.gust)} mph` }[kind ?? 'cloud'];
   $('wx-now').textContent = regional() ? (sky?.sample || g.sample ? 'SAMPLE weather, not real' : 'Forecast here ›') : w ? `${g.sample || sky?.sample ? 'SAMPLE · ' : ''}${text} ›` : 'Forecast here ›';
 }
+/** The + in the middle of the map, with the value of the layer that is on, at that spot and the slider's time. */
+const plus = el('div', { id: 'plus', hidden: true }, el('b', '+'), el('span', { role: 'status' }));
+$('map').append(plus);
+function showPlus() {
+  plus.hidden = !kind || (kind === 'cloud' && !regional());
+  if (plus.hidden) return;
+  const w = grid && atCenter(), n = grid && ahead(), label = plus.lastElementChild, snow = w?.snowNext;
+  label.textContent = !grid ? 'Loading…' : !w ? (sky ? 'No forecast here' : 'Loading…') : `${grid.sample || sky?.sample ? 'SAMPLE · ' : ''}${{ cloud: `${Math.round(w.cloud)}% cloud`,
+    snow: n ? `${snow < 0.1 ? 'No snow' : `${snow < 3 ? snow.toFixed(1) : Math.round(snow)} in snow`}, next ${n} h` : 'The forecast ends here', wind: `${Wx.compass(w.dir)} ${Math.round(w.wind)} mph, gusts ${Math.round(w.gust)}` }[kind]}`;
+}
 function showWeather() {
+  showPlus();
+  showSlope();
   if (!grid) return;
   readout();
   showAhead();
@@ -199,6 +215,13 @@ function showWeather() {
   map.triggerRepaint();
 }
 const showWind = () => { if (grid && kind === 'wind') map.getSource('wind').setData(Wx.windArrows(grid, +$('hour').value, sky, sky && skyHour(), atCenter())); };
+let slopeOn = true;
+/** Slope shading steps aside while Snow is on, and comes back after it. */
+function showSlope() {
+  const on = slopeOn && kind !== 'snow';
+  $('t-slope').setAttribute('aria-pressed', on);
+  if (map.getLayer('slope')) map.setLayoutProperty('slope', 'visibility', on ? 'visible' : 'none');
+}
 /** Clouds are for choosing an area, so they show only when zoomed out. */
 function showSky() {
   const far = regional(), on = kind === 'cloud' && far;
@@ -209,7 +232,7 @@ function showSky() {
   const h = skyHour();
   map.setLayoutProperty('sky', 'visibility', kind === 'cloud' ? 'visible' : 'none');
   map.getSource('areas').setData(areasWith(on ? Wx.skyAt(sky, h) : []));
-  tint(map, on);
+  tint(map, on, kind === 'snow');
   if (!on) { map.setLayoutProperty('wet', 'visibility', 'none'); return; }
   Wx.drawSky(skyCanvas, sky, h, grid, +$('hour').value);
   const src = map.getSource('sky');
@@ -260,16 +283,15 @@ const hourAhead = (h) => Math.max(grid.first, grid.times.findLastIndex((t) => t 
 $('hour').addEventListener('input', moved);
 for (const b of $('jump').children) b.onclick = () => { $('hour').value = hourAhead(+b.dataset.h); moved(); };
 $('b-diy').onclick = () => Sheets.diyAbout();
-$('b-diy').hidden = !Sheets.anyDiy();
 for (const b of document.querySelectorAll('[data-wx]')) b.onclick = () => {
   if (b.dataset.wx === 'cloud' && !regional()) { kind = 'cloud'; goRegional(); }
   else kind = kind === b.dataset.wx ? null : b.dataset.wx;
   showWeather();
 };
 $('t-slope').onclick = () => {
-  const on = $('t-slope').getAttribute('aria-pressed') !== 'true';
-  $('t-slope').setAttribute('aria-pressed', on);
-  map.setLayoutProperty('slope', 'visibility', on ? 'visible' : 'none');
+  if (kind === 'snow') { kind = null; slopeOn = true; } // one or the other: they share yellow, orange and red
+  else slopeOn = !slopeOn;
+  showWeather();
   showSky();
 };
 $('wx-now').onclick = async () => {
@@ -285,7 +307,7 @@ const pick = $('region');
 pick.append(el('option', { value: 'all' }, 'All areas'), ...REGIONS.map((r) => el('option', { value: r.id }, r.name)), ...PLACES.filter((r) => r.diy).map((r) => el('option', { value: r.id }, `DIY · ${r.name}`)), el('option', { value: '', disabled: true, hidden: true }, 'Go to area'));
 const goTo = (r) => map.fitBounds(r.view, { duration: 0 });
 pick.onchange = () => { const r = PLACES.find((x) => x.id === pick.value); if (r) { goTo(r); if (r.official) showOwn(r); /* its own card, since the map shows the official danger there */ } else if (pick.value === 'all') goRegional(); };
-const sayRegional = () => say('Where to ski?', `${{ cloud: 'Whiter is thicker cloud. Dots are snow, blue light to green heavy. Gray strokes are rain.', snow: 'Blue to purple to pink is more snow. No color is none.', wind: 'Teal to purple is stronger gusts.' }[kind] ?? 'Outlines show avalanche danger.'} Tap the map to zoom in there.`);
+const sayRegional = () => say('Where to ski?', `${{ cloud: 'Whiter is thicker cloud. Dots are snow, blue light to green heavy. Gray strokes are rain.', snow: 'Blue, green, yellow, orange, red, violet: least to most snow. Danger shows as outlines.', wind: 'Teal to purple is stronger gusts.' }[kind] ?? 'Outlines show avalanche danger.'} Tap the map to zoom in there.`);
 function arrive() {
   const far = regional(), at = center(), off = (q) => { const [x, y] = middle(q); return Math.hypot((x - at[0]) * 0.49, y - at[1]); };
   const r = (!far && [regionAt(...at), Diy.diyAt(...at)].filter(Boolean).sort((a, b) => off(a) - off(b))[0]) || null;
@@ -302,7 +324,7 @@ function arrive() {
 // ---- official forecast zones, colored by danger, while zoomed out ----
 let outlines = null, asked = false, savedAt = null, checking = true;
 const CENTERS = new Set(REGIONS.map((r) => r.center));
-$('zone-legend').append(el('b', 'Danger'), el('div', Av.COLORS.slice(1).map((c, i) => { const e = el('i'); e.style.background = c; if (i === 4) e.style.outline = '1px solid #fff'; return e; })), (() => { const e = el('i'); e.style.background = Av.COLORS[0]; return e; })(), 'none', (Diy.isOn() || Predict.allowed()) && el('span', { id: 'zone-own' }, '- - DIY'), el('span', { id: 'zone-when', hidden: true }));
+$('zone-legend').append(el('b', 'Danger'), el('div', Av.COLORS.slice(1).map((c, i) => { const e = el('i'); e.style.background = c; if (i === 4) e.style.outline = '1px solid #fff'; return e; })), (() => { const e = el('i'); e.style.background = Av.COLORS[0]; return e; })(), 'none', Diy.isOn() && el('span', { id: 'zone-own' }, '- - DIY'), el('span', { id: 'zone-when', hidden: true }));
 function paintZones() {
   const on = regional() && !!outlines;
   $('zone-legend').hidden = !on && !(regional() && Diy.isOn());
@@ -648,6 +670,7 @@ styled.then(showZones); // the danger areas first, before the terrain is in
 loaded.then(() => {
   arrive();
   map.on('moveend', arrive);
+  map.on('move', showPlus);
   map.on('click', (e) => {
     const ending = (pins.length === 1 || adding) && map.getZoom() >= 8.5; // a long line's end may need a wider view
     if (regional() && $('coach')) return goTo(REGIONS[0]); // the walkthrough lights up Turnagain; a DIY dot beside it must not answer

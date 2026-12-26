@@ -30,16 +30,17 @@ const GROUND = {
   gray: ['#2f3134', ['#c4c8cd', '#4a4e52', '#4a4e52', '#2c2f32']],
   brown: ['#453e2c', ['#b3a684', '#5a5139', '#5a5139', '#3a3425']]
 };
-export function tint(map, brown) {
+export function tint(map, brown, snow) {
   const [ground, light] = GROUND[brown ? 'brown' : 'gray'];
   map.setPaintProperty('bg', 'background-color', ground);
   map.setPaintProperty('relief', 'hillshade-highlight-color', light);
   // danger colors need more strength over white cloud and green snow
   const fill = zoom(8, brown ? 0.68 : 0.34, 10, 0);
-  map.setPaintProperty('zone-fill', 'fill-opacity', zoneFill(brown ? 0.68 : 0.34));
-  map.setPaintProperty('diy-fill', 'raster-opacity', fill);
-  map.setPaintProperty('zone-line', 'line-width', brown ? 2.2 : 1.4);
-  map.setPaintProperty('zone-case', 'line-width', brown ? 5 : 3);
+  map.setPaintProperty('zone-fill', 'fill-opacity', zoneFill(snow ? 0 : brown ? 0.68 : 0.34)); // danger and snowfall share colors: over snow, danger is outlines only
+  map.setPaintProperty('weather', 'raster-opacity', zoom(REGIONAL, 1, 11, snow ? 0.75 : 0.45));
+  map.setPaintProperty('diy-fill', 'raster-opacity', snow ? 0 : fill);
+  map.setPaintProperty('zone-line', 'line-width', brown || snow ? 2.4 : 1.4);
+  map.setPaintProperty('zone-case', 'line-width', brown || snow ? 5.5 : 3);
 }
 
 export function buildStyle({ wetCanvas, bounds, demUrl, contourUrl, wxCanvas, wxCorners, skyCanvas, skyCorners, areas, empty, diy, diyCanvas, diyCorners }) {

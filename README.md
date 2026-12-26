@@ -20,7 +20,7 @@ A phone-first ski touring planner for one continuous piece of Southcentral Alask
 | Avalanche forecast | A small danger rose on the map: ring color is the rating by elevation (center is highest), strong color marks the aspects where the forecast names a problem, faded is not safe. Tap it for the full forecast. avalanche.org feed for the zone under the map: danger by elevation, problems by aspect and elevation, bottom line, next-day outlook. Expired, undated or missing ratings are marked. Observations are a link to each center |
 | Forecast zones, zoomed out | Every zone of the Chugach, Hatcher and Valdez centers has a thin outline and light fill in the standard danger color: the highest elevation band for the day on the slider, including the center's next-day outlook. Gray means no current rating, not low danger. Fades out as you zoom in |
 | Where to ski: regional clouds, 6 days | Zoomed out, all six areas at once: brown ground is clear, faint haze to solid white is thin to full cloud, blue dots to teal lines to green is light to heavy snow, gray strokes are rain, and each area is tagged Clear (under 30% cloud), Sun/Cloud (30 to 70%), Cloudy or Stormy at the slider's hour. Points are about 8 to 9 miles apart in the test area and 35 around it. The fine cloud texture is drawn, not forecast. Not shown when zoomed in |
-| Snow in the next 24 hours, and wind | Open-Meteo, hourly, 323 points across the area, kept for one hour. A blue bar on the slider shows the hours being added up; it shortens where the forecast ends. The legend marks 1, 3, 6, 10, 16 and 24 in. Colors are strong when zoomed out and lighter up close, so slope angle stays readable. The line check's snow column looks **back** 24 hours from when you pass. Wind arrows thin out as you zoom out |
+| Snow in the next 24 hours, and wind | Open-Meteo, hourly, 323 points across the area, kept for one hour. A blue bar on the slider shows the hours being added up; it shortens where the forecast ends. A **+** marks the middle of the map while a weather layer is on, with that layer's value at that spot and time. Snowfall: faint blue under 1 in, blue 1 to 3, green 3 to 6, yellow 6 to 10, orange 10 to 16, red 16 to 24, violet 24 and up. Slope shading and danger use some of the same colors, so slope shading steps aside while Snow is on and danger shows as outlines. The line check's snow column looks **back** 24 hours from when you pass. Wind arrows thin out as you zoom out |
 | Point forecast | ECMWF, GFS, ICON, GEM and RRFS side by side, with agree / mixed / split |
 | DIY areas (on for everyone; can be turned off) | A personal danger estimate in nine 3-mile circles around weather stations, on ground no avalanche center covers. See below |
 | Line check | Clear sky yes or no, danger, forecast problems the line crosses, terrain flags and weather at the time on the slider |
@@ -53,19 +53,9 @@ End points were picked from the elevation data, because the open data has no poi
 
 Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where they exist: Hatch Peak 1.0 mi, Marmot 1.4 mi, Gold Mint valley 7.4 mi, Girls Mountain 4.3 mi.
 
-## Switches for everyone
-
-`switches.txt` holds three on/off switches that work for everyone who uses the app: **DIY zones**, **Forward predictions** and **Backward predictions**. To flip one:
-
-1. Signed in to GitHub, open <https://github.com/anthonynaciuk/turnagain-ski-pilot/edit/main/switches.txt>.
-2. Change `on` to `off`, or back.
-3. Tap **Commit changes**, then confirm.
-
-GitHub republishes the site in a few minutes, and each phone picks it up the next time the app is opened. A phone without signal keeps the switches it last read. A line the app cannot read counts as off. With a switch off, that feature is gone from the map, the cards, the line check and saved lines. Off does not hide the code: this repository is public.
-
 ## Predictions in the avalanche centers' zones
 
-**DIY, not a forecast.** *Now*, *+24 h* and *+48 h* on the map move the slider, so clouds, snow, wind and danger all show the same time. Where a center has a rating or a next-day outlook for that time, it is shown. Only where it has none does a DIY prediction fill in, up to 48 hours ahead, marked with a dashed outline, a lighter fill and the word DIY. *Now* is never filled in: without a current rating it stays gray.
+**DIY, not a forecast.** *Now*, *+24 h* and *+48 h* on the map move the slider, so clouds, snow, wind and danger all show the same time. Where a center has a rating or a next-day outlook for that time, it is shown. Only where it has none does a DIY prediction fill in, until the end of the day two days after today (Alaska time), marked with a dashed outline, a lighter fill and the word DIY. *Now* is never filled in: without a current rating it stays gray.
 
 - It starts from the center's latest rating (the highest elevation band) and holds that until it ends. After that the rules below apply: the snow and wind table, warmth, spring sun and the fade. Only weather after the rating ended counts, because the forecaster already knew the rest. With no rating in the last week it uses the weather alone.
 - Weather is the Open-Meteo model at one point in the middle of each zone, at the 85th percentile of its ground height. A big zone such as Turnagain can differ a lot from end to end.
@@ -83,6 +73,8 @@ GitHub republishes the site in a few minutes, and each phone picks it up the nex
 A day ahead it is barely better than assuming no change: of the 35 days when a center raised its rating, it saw 7 coming. Two days ahead it reads low about half the time at Turnagain, mostly because Moderate and Considerable fade sooner in these rules than in the centers' ratings.
 
 ## DIY areas
+
+DIY danger, in the circles too, stops at the end of the day two days after today, Alaska time.
 
 The app always opens zoomed out on every area: the avalanche centers' zones and the DIY areas together.
 

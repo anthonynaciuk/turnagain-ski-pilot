@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import * as P from '../js/predict.js';
-import { parse } from '../js/switches.js';
-import { limit, isOn, turn } from '../js/diy.js';
+import { dangerEnds } from '../js/weather.js';
+import { limit, turn } from '../js/diy.js';
 import * as S from '../js/saved.js';
 
 const HOUR = 36e5, now = Date.parse('2026-12-26T20:00:00Z'), DAY = 24 * HOUR;
@@ -21,7 +20,7 @@ test('a center’s rating always wins: no prediction for now, for the past, or w
   const o = make(zone(), product(3, 4));
   assert.equal(level(o, 24), null); assert.equal(level(o, 43), null); assert.equal(level(o, 47), 3); // the outlook runs to +44 h
 });
-test('nothing beyond 48 hours', () => { const e = make(zone(), product(3)); assert.ok(level(e, 48)); assert.equal(level(e, 49), null); });
+test('nothing past the last day', () => { const e = make(zone(), product(3)); assert.ok(level(e, 60)); assert.equal(level(e, 61), null); }); // midnight in Alaska
 test('forecast weather raises it; weather from before the rating ended is not counted twice', () => {
   assert.equal(level(make(zone(2), product(2), (h) => ({ snow: h > 22 && h <= 38 ? 1 : 0 })), 38), 4);
   assert.equal(level(make(zone(2), product(2), (h) => ({ wind: h > 30 ? 40 : 10 })), 40), 3);
@@ -36,19 +35,14 @@ test('without any rating it runs on weather alone; an old rating is used for a w
 });
 test('no model, no prediction', () => { assert.equal(P.build(zone(), product(), null), null); assert.equal(P.build(zone(3, { id: 9 }), product(), model()), null); });
 
-test('the owner’s switches: only a clear "on" counts', () => {
-  assert.deepEqual(parse('DIY zones: on\nForward predictions: OFF\nbackward predictions : On'), { zones: true, forward: false, backward: true });
-  assert.deepEqual(parse('DIY zones: yes\nForward predictions:\n<html>'), { zones: false, forward: false, backward: false });
-  const text = readFileSync(new URL('../switches.txt', import.meta.url), 'utf8');
-  for (const n of ['DIY zones', 'Forward predictions', 'Backward predictions']) assert.equal(text.match(new RegExp(`^${n}: (on|off)$`, 'gm'))?.length, 1, n);
+test('DIY danger ends with the day two days after today, by the Alaska date', () => {
+  const evening = Date.parse('2026-12-26T07:00:00Z'); // still 10 pm on the 25th in Alaska
+  assert.equal(new Date(dangerEnds(evening)).toISOString(), '2026-12-28T09:00:00.000Z', 'the 27th is the last day');
+  for (const [t, want] of [['2027-03-12T20:00:00Z', '2027-03-15T08:00:00.000Z'], ['2027-11-05T20:00:00Z', '2027-11-08T09:00:00.000Z']]) assert.equal(new Date(dangerEnds(Date.parse(t))).toISOString(), want, 'clocks change');
+  const est = limit({ at: (t) => ({ t }) }, () => evening);
+  assert.ok(est.at(Date.parse('2026-12-28T08:00:00Z'))); assert.equal(est.at(Date.parse('2026-12-28T09:00:00Z')), null); assert.ok(est.at(evening - 3 * DAY), 'past days stay');
 });
-test('forward or backward off: a circle gives only what is left', () => {
-  const est = { at: (t) => ({ t }) }, at = (sw, h) => limit(est, sw, () => now).at(now + h * HOUR)?.t;
-  assert.equal(at({ forward: false, backward: true }, 24), undefined); assert.equal(at({ forward: false, backward: true }, -24), now - DAY); assert.equal(at({ forward: false, backward: true }, 0), now);
-  assert.equal(at({ forward: true, backward: false }, -24), now); assert.equal(at({ forward: true, backward: false }, 24), now + DAY);
-  assert.match(limit(est, { forward: false, backward: true }).why, /switched off/);
-});
-test('the phone’s own switch turns predictions off too', () => { assert.ok(P.allowed()); turn(false); assert.equal(P.allowed(), false); assert.equal(isOn(), false); turn(true); });
+test('turning DIY off on the phone stops predictions too', async () => { turn(false); assert.equal(await P.forZone(zone(), product()), null); turn(true); });
 test('saved lines: a prediction holds a day back, never carries it, and never cancels a good rating', () => {
   const w = { snow: 0, gust: 10, cloud: 10, temp: 20 }, ok = { name: 'T', level: 2 }, guess = (level) => ({ name: 'T', level, diy: true, ahead: true });
   assert.equal(S.judge(w, [ok, guess(2)], S.LIMITS).state, 'yes');

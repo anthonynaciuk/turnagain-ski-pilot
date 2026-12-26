@@ -71,7 +71,7 @@ export function checkLine(item, { grid, zones = [], diy = [], bare = false }, li
     const w = dayWeather(grid, item, [from, to]), at = Math.max(time, now), near = d < 2;
     if (!w && d > 1) continue; // past the end of the forecast
     // A center rates today and tomorrow only. The highest rating of the day's first and middle hours counts.
-    // The DIY part reaches 48 hours ahead, so it can hold back the day after tomorrow too.
+    // The DIY part reaches two days after today, so it can hold back the day after tomorrow too.
     const own = (est) => Math.max(0, ...[from, at, to].map((t) => est?.at(t)?.sunny ?? 0)), guess = d < 3 ? [...zones.filter((z) => z.pred), ...(near ? [] : diy)].map(({ zone, area, pred, est }) => ({ name: (zone ?? area).name, diy: true, level: own(pred ?? est) })).filter((r) => r.level).map((r) => ({ ...r, ahead: true })) : [];
     const ratings = [...(near ? [...zones.map(({ zone, product }) => ({ name: zone.name, level: Math.max(Av.levelAt(zone, product, from, now), Av.levelAt(zone, product, at, now)) })),
       ...diy.map(({ area, est }) => ({ name: area.name, diy: true, level: own(est) })), ...(bare ? [{ name: '', level: 0 }] : [])] : []), ...guess];

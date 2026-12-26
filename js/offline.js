@@ -4,9 +4,9 @@ import { MAP_BOUNDS, cellsIn } from './regions.js';
 
 const KEY = 'offline-v1', SHELL = 'shell-v1', MAPS = 'maps-v1', Z = 11; // an area is 3 x 3 tiles of zoom 11, so that slope shading has whole tiles
 /** Every file the app needs to start. tests/offline.test.mjs checks this list against the folders. */
-export const APP = ['./', 'switches.txt', 'css/app.css', 'data/ground/overview.json', 'data/sample-avalanche.json',
+export const APP = ['./', 'css/app.css', 'data/ground/overview.json', 'data/sample-avalanche.json',
   ...['maplibre-contour.mjs', 'maplibre-gl-worker.mjs', 'maplibre-gl.css', 'maplibre-gl.mjs'].map((f) => `vendor/${f}`),
-  ...['avalanche', 'dem-fixes', 'diy', 'diy-feeds', 'diy-rules', 'dom', 'intro', 'landcover', 'main', 'offline', 'plan', 'predict', 'regions', 'route', 'route-worker', 'safety', 'saved', 'sheets', 'store', 'style', 'switches', 'terrain', 'weather'].map((f) => `js/${f}.js`)];
+  ...['avalanche', 'dem-fixes', 'diy', 'diy-feeds', 'diy-rules', 'dom', 'intro', 'landcover', 'main', 'offline', 'plan', 'predict', 'regions', 'route', 'route-worker', 'safety', 'saved', 'sheets', 'store', 'style', 'terrain', 'weather'].map((f) => `js/${f}.js`)];
 
 const tileAt = ([lon, lat], z) => [Math.floor(lonToX(lon, z) / 256), Math.floor(latToY(lat, z) / 256)];
 const edges = ([x, y], n, z) => [xToLon(x * 256, z), yToLat((y + n) * 256, z), xToLon((x + n) * 256, z), yToLat(y * 256, z)];

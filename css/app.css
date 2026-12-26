@@ -31,6 +31,7 @@ header { position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top))
 #legend span:last-child i { border-radius: 0 3px 3px 0; }
 #zone-legend { gap: 6px; padding: 6px 9px; align-items: center; }
 #zone-legend { flex-wrap: wrap; }
+#zone-legend:has(~ #sky-legend:not([hidden])) #zone-own { display: none; } /* no room beside the cloud legend */
 #zone-when { color: #ffd60a; flex: 1 0 100%; width: 0; white-space: nowrap; }
 #zone-legend b { font-weight: 500; }
 #zone-legend i { width: 13px; height: 9px; border-radius: 2px; display: inline-block; }
@@ -44,6 +45,9 @@ header { position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top))
 #busy { position: absolute; z-index: 2; left: 50%; top: 40%; transform: translate(-50%, -50%); padding: 10px 16px; background: var(--glass); border: 1px solid var(--line); border-radius: 20px; }
 
 #panel { position: relative; z-index: 2; padding: 10px 16px max(10px, env(safe-area-inset-bottom)); background: #0d1218; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+#plus { position: absolute; z-index: 1; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+#plus b { position: absolute; transform: translate(-50%, -50%); font: 300 34px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; }
+#plus span { position: absolute; top: 17px; transform: translateX(-50%); padding: 3px 9px; border-radius: 8px; background: var(--glass); font-weight: 500; white-space: nowrap; }
 #jump { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); display: flex; background: var(--glass); border-radius: 18px; }
 #jump button { min-width: 52px; height: 36px; padding: 0 10px; border: 0; border-radius: 18px; background: none; color: var(--mute); }
 #jump button[aria-pressed="true"] { color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }

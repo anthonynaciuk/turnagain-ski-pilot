@@ -5,7 +5,7 @@ import { contains } from './avalanche.js';
 import { latToY, yToLat } from './terrain.js';
 import { cached } from './store.js';
 import { combine, fromNws, fromUsgs } from './diy-feeds.js';
-import { SWITCH } from './switches.js';
+import { dangerEnds } from './weather.js';
 import { DAY, HOUR, SNOWS_AT, WARMUP, estimate, gained, snowLine, steady } from './diy-rules.js';
 
 export const MILES = 3;
@@ -33,8 +33,7 @@ export const DIY = [
 
 const KEY = 'diy-v1';
 let on = (() => { try { return localStorage.getItem(KEY) !== '0'; } catch { return true; } })();
-/** Is the DIY part on? The circles need the owner's switch and this phone's; 'any' asks about this phone's alone. */
-export const isOn = (what) => on && (what === 'any' || SWITCH.zones);
+export const isOn = () => on;
 export function turn(v) { on = v; try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* this visit only */ } }
 
 const miles = ([x, y], lon, lat) => Math.hypot((x - lon) * Math.cos((y * Math.PI) / 180), y - lat) * 69.05;
@@ -123,12 +122,8 @@ export function build(area, stations, model, now = Date.now(), trouble = {}) {
     at: (t) => (t < times[0] || t > end ? null : hours.findLast((h) => h.t <= t) ?? null) };
 }
 
-/** Applies the owner's switches to an estimate: no times ahead, or no times gone by (earlier hours then read as now). */
-export function limit(est, { forward, backward } = SWITCH, now = () => Date.now()) {
-  if (forward && backward) return est;
-  return { ...est, why: est.why ?? (forward ? undefined : 'Predictions are switched off, so there is only a rating for now.'),
-    at: (t) => (!forward && t > now() + HOUR ? null : est.at(!backward ? Math.max(t, now()) : t)) };
-}
+/** Ends an estimate two days after today: the owner's limit for DIY danger, 26 December 2026. */
+export const limit = (est, now = () => Date.now()) => ({ ...est, at: (t) => (t < dangerEnds(now()) ? est.at(t) : null) });
 
 const reason = (e) => (e?.status === 429 ? 'the free service’s limit is used up for now' : e?.status ? `it answered ${e.status}` : e?.name === 'TimeoutError' ? 'it took too long' : 'no connection');
 let job = null, each = new Map(), made = 0, failed = 0;

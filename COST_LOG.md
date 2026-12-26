@@ -164,7 +164,11 @@ Space on the phone, measured: 18 to 38 MB per area (Turnagain 32), plus 4.5 MB f
 
 About 39,000 output tokens, $3.40 and 17 minutes, including docs and push (last minute estimated). Outside services: $0.
 
-**All twenty-eight rounds: about 835,000 output tokens, 7 hours 38 minutes, $69.20.**
+## Round 29: a + with the point forecast, snowfall colors, a two-day limit on DIY danger, switches removed (26 December 2026 UTC)
+
+About 19,000 output tokens, $1.30 and 10 minutes, including docs and push (last minute estimated). Outside services: $0.
+
+**All twenty-nine rounds: about 854,000 output tokens, 7 hours 48 minutes, $70.50.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.
