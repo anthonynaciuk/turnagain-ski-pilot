@@ -385,12 +385,12 @@ export function describe(path, grid) {
   return { samples, spacing: total / n };
 }
 
-export function solve({ heights, w, h, cell, step, start, via, end, trees, ways = [], creeks = [] }) {
+export function solve({ heights, w, h, cell, step, start, vias = [], end, trees, ways = [], creeks = [] }) {
   const grid = buildGrid(heights, w, h, cell, step, { trees, ways: burnLines(ways, w, h), creeks: burnLines(creeks, w, h) });
   const snap = (p) => [Math.min(grid.w - 1, Math.floor(p[0] / step)), Math.min(grid.h - 1, Math.floor(p[1] / step))];
-  const stops = [start, ...(via ? [via] : []), end].map(snap);
+  const stops = [start, ...vias, end].map(snap);
   let path = [];
-  for (let i = 1; i < stops.length; i++) { // through the middle point, each half its own best line
+  for (let i = 1; i < stops.length; i++) { // through the middle points in order, each stretch its own best line
     const leg = findPath(grid, stops[i - 1], stops[i]);
     if (!leg) return null;
     path = path.concat(smooth(leg, grid).slice(i > 1 ? 1 : 0));

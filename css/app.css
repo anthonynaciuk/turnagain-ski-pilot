@@ -107,6 +107,7 @@ label.set select { font: inherit; color: var(--text); background: #0d1218; borde
 #r-more button { height: 44px; border-radius: 22px; border: 1px solid var(--accent); background: none; }
 #line-more { display: flex; justify-content: space-between; gap: 16px; }
 #line-more:not(:has(button:not([hidden]))) { display: none; }
+#line-more button:disabled { color: var(--mute); }
 #line-more button, #saved-note { min-height: 36px; border: 0; background: none; padding: 0; color: var(--accent); text-align: left; }
 #saved-note.good { color: #9be39b; }
 .saved { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
@@ -148,7 +149,10 @@ label.set select { font: inherit; color: var(--text); background: #0d1218; borde
 
 .pin { width: 18px; height: 18px; border-radius: 50%; background: var(--bg); border: 2px solid #fff; box-shadow: 0 0 0 2px var(--bg); }
 .pin.end { border-radius: 3px; background: var(--route); }
-.pin.via { width: 14px; height: 14px; border-color: var(--route); background: #fff; }
+.pin.via { width: 20px; height: 20px; border-color: var(--route); background: #fff; color: #111; font: 600 12px/16px system-ui, sans-serif; text-align: center; cursor: pointer; }
+.maplibregl-popup-content { padding: 0; border-radius: 10px; background: #0d1218; border: 1px solid var(--accent); }
+.maplibregl-popup-tip { display: none; }
+.drop { min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--text); font-size: 14px; }
 .pin::before { content: ""; position: absolute; inset: -13px; }
 .maplibregl-ctrl-group, .maplibregl-ctrl-scale { background: var(--glass) !important; color: var(--text) !important; border-color: var(--mute) !important; }
 .maplibregl-ctrl-scale { background: none !important; color: #fff !important; text-shadow: 0 0 3px #000, 0 0 3px #000; }

@@ -70,7 +70,7 @@ for (const [name, A, B, want, V] of ROUTES) {
   const buf = execFileSync(PY, ['-c', cut, x0, y0, w, h, here, ...cells], { maxBuffer: 1e9 }), copy = new Uint8Array(buf).buffer;
   const t = Date.now();
   const r = solve({ heights: new Float32Array(copy, 0, n / 4), trees: new Uint8Array(copy, n), w, h, cell, step: w * h > 700000 ? 2 : 1,
-    start: [a[0] - x0, a[1] - y0], via: v && [v[0] - x0, v[1] - y0], end: [b[0] - x0, b[1] - y0], ways: linesFor(roads, x0, y0, w, h, wayCode), creeks: linesFor(water, x0, y0, w, h, creekCode) });
+    start: [a[0] - x0, a[1] - y0], vias: v ? [[v[0] - x0, v[1] - y0]] : [], end: [b[0] - x0, b[1] - y0], ways: linesFor(roads, x0, y0, w, h, wayCode), creeks: linesFor(water, x0, y0, w, h, creekCode) });
   if (!r) { console.log(name, 'NO ROUTE'); process.exitCode = 1; continue; }
   const s = r.stats, mi = (m) => (m / 1609.344).toFixed(2), ft = (m) => Math.round(m * 3.28084);
   console.log(`${name}: ${mi(span)} mi apart, ${mi(s.distance)} mi, +${ft(s.gain)} -${ft(s.loss)} ft, on way ${mi(s.onWay)} mi, trees ${mi(s.inTrees)} mi, max ${s.maxSlope.toFixed(0)}°, >30° ${ft(s.over30)} ft, ${Date.now() - t} ms, ${w}x${h}`);

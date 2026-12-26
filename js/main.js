@@ -424,7 +424,8 @@ function showZones() {
 // ---- up-track ----
 const worker = new Worker(new URL('./route-worker.js', import.meta.url), { type: 'module' });
 const pins = [];
-let job = 0, viaPin = null, adding = false; // the optional middle point, and whether the next tap sets it
+let job = 0, adding = false; // whether the next tap sets a middle point
+const MIDDLES = 3, vias = []; // optional middle points, in the order the line takes them
 
 const say = (title, text = '', warn = '') => {
   $('r-title').textContent = title;
@@ -488,18 +489,20 @@ function showFlags() {
 $('b-check').onclick = () => route && Sheets.lineSheet({ route, time: picked() });
 $('b-time').onclick = () => route && Sheets.timelineSheet({ route, time: picked() });
 
-/** The middle point: the line goes through it. The button adds it with the next tap, or takes it away. */
+/** Middle points: the line goes through them in order. The button adds one with the next tap; tapping a point offers to take it away. */
 function showVia() {
   $('jump').hidden = !grid || pins.length === 1 || adding; // out of the way while a point is being picked
   $('save').hidden = pins.length !== 1 && !(pins.length === 2 && route);
   $('save').textContent = pins.length === 1 ? 'Save this place' : 'Save line';
   $('via').hidden = pins.length < 2;
-  $('via').textContent = viaPin ? 'Remove middle point' : adding ? 'Cancel' : 'Add middle point';
+  const full = vias.length >= MIDDLES;
+  $('via').disabled = full;
+  $('via').textContent = full ? `${MIDDLES} points: tap one to remove` : adding ? 'Cancel' : vias.length ? `Add middle point (${vias.length} of ${MIDDLES})` : 'Add middle point';
 }
 let told = []; // what the card said before "tap the map"
 $('via').onclick = () => {
-  if (viaPin) { viaPin.remove(); viaPin = null; computeRoute(); }
-  else if ((adding = !adding)) { told = ['r-title', 'r-text', 'r-warn'].map((k) => $(k).textContent); say('Tap where the line should pass', 'The track will go through that point. You can drag it later.'); }
+  pop?.remove();
+  if ((adding = !adding)) { told = ['r-title', 'r-text', 'r-warn'].map((k) => $(k).textContent); say('Tap where the line should pass', `${vias.length ? `The track goes through it after point ${vias.length}.` : 'The track will go through that point.'} Later, drag a point to move it or tap it to remove it.`); }
   else say(...told);
   showVia();
 };
@@ -543,7 +546,7 @@ $('save').onclick = async () => {
       item = { kind: 'place', top: ends[0], metres: Math.round(metres), points: ends };
     } else {
       const s = mine.samples, top = s.reduce((b, p) => (p.elev > b.elev ? p : b)), every = Math.max(1, Math.ceil(s.length / 12)), at = (p) => [+p.lon.toFixed(4), +p.lat.toFixed(4)];
-      item = { kind: 'line', ends, via: viaPin && lngLat(viaPin), top: at(top), metres: Math.round(top.elev), points: [...s.filter((_, i) => i % every === 0).map(at), at(s.at(-1)), at(top)] };
+      item = { kind: 'line', ends, vias: vias.map(lngLat), top: at(top), metres: Math.round(top.elev), points: [...s.filter((_, i) => i % every === 0).map(at), at(s.at(-1)), at(top)] };
     }
     const problem = Saved.add({ ...item, name: await nameFor(item.kind === 'line' ? ends[1] : ends[0]) });
     if (problem) return say('Not saved', problem);
@@ -557,10 +560,11 @@ async function showSaved(item) {
   $('sheet').close();
   await loaded;
   $('clear').onclick();
-  const all = item.ends ? [...item.ends, ...(item.via ? [item.via] : [])] : [item.top], lo = [0, 1].map((k) => Math.min(...all.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...all.map((p) => p[k])));
+  const mid = item.vias ?? (item.via ? [item.via] : []); // lines saved before 26 December 2026 hold one point as `via`
+  const all = item.ends ? [...item.ends, ...mid] : [item.top], lo = [0, 1].map((k) => Math.min(...all.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...all.map((p) => p[k])));
   map.fitBounds([lo, hi], { duration: 0, maxZoom: 13.5, padding: { top: 130, bottom: 40, left: 50, right: 50 } });
   if (!item.ends) return placePin(item.top);
-  if (item.via) placeVia(item.via);
+  mid.forEach(placeVia);
   item.ends.forEach(placePin);
 }
 
@@ -601,27 +605,27 @@ async function computeRoute() {
   route = null;
   showVia();
   showFlags();
-  const [a, b, v] = [...pins, ...(viaPin ? [viaPin] : [])].map((p) => { const { lng, lat } = p.getLngLat(); return [T.lonToX(lng, z), T.latToY(lat, z)]; });
-  const cell = T.metresPerPixel((a[1] + b[1]) / 2, z);
-  const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) * cell, span = v ? apart(a, v) + apart(v, b) : apart(a, b);
-  if (v ? Math.min(apart(a, v), apart(v, b)) < 60 : span < 60) return say('Points are too close', 'Drag one of them further away.');
-  if (span > LONGEST * Plan.MILE) return say('Points are too far apart', `The limit is ${LONGEST} miles in a straight line. These are ${(span / Plan.MILE).toFixed(1)} miles${v ? ' through the middle point' : ' apart'}.`);
+  const stops = [pins[0], ...vias, pins[1]], all = stops.map((p) => { const { lng, lat } = p.getLngLat(); return [T.lonToX(lng, z), T.latToY(lat, z)]; });
+  const a = all[0], b = all.at(-1), cell = T.metresPerPixel((a[1] + b[1]) / 2, z);
+  const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) * cell, legs = all.slice(1).map((p, i) => apart(all[i], p)), span = legs.reduce((x, y) => x + y);
+  if (Math.min(...legs) < 60) return say('Points are too close', 'Drag one of them further away.');
+  if (span > LONGEST * Plan.MILE) return say('Points are too far apart', `The limit is ${LONGEST} miles in ${vias.length ? 'straight lines from point to point' : 'a straight line'}. These are ${(span / Plan.MILE).toFixed(1)} miles${vias.length ? '' : ' apart'}.`);
   say('Finding a track…', span > 12000 ? 'Long lines load more terrain and take longer.' : '');
   $('via').hidden = true; // back when the answer is in
   $('busy').textContent = 'Reading terrain…';
   $('busy').hidden = false;
   try {
-    const all = v ? [a, v, b] : [a, b], lo = [0, 1].map((k) => Math.min(...all.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...all.map((p) => p[k])));
+    const lo = [0, 1].map((k) => Math.min(...all.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...all.map((p) => p[k])));
     const pad = margin(lo, hi, cell), x0 = Math.floor(lo[0] - pad), y0 = Math.floor(lo[1] - pad);
     const w = Math.ceil(hi[0] + pad) - x0, h = Math.ceil(hi[1] + pad) - y0;
     const W = T.xToLon(x0, z), E = T.xToLon(x0 + w, z), N = T.yToLat(y0, z), S = T.yToLat(y0 + h, z);
     const near = cellsIn([W, S, E, N]);
-    const gaps = [...pins, ...(viaPin ? [viaPin] : [])].every((p) => { const { lng, lat } = p.getLngLat(); return Offline.covers([lng, lat]); }) ? {} : undefined;
+    const gaps = stops.every((p) => { const { lng, lat } = p.getLngLat(); return Offline.covers([lng, lat]); }) ? {} : undefined;
     const [heights, trees, ...parts] = await Promise.all([T.heightWindow(x0 - 1, y0 - 1, w + 2, h + 2, gaps), Land.treesFor(near, x0, y0, w, h, gaps),
       ...near.map((c) => Land.groundOf(c).catch((e) => { if (!gaps) throw e; gaps.n = (gaps.n ?? 0) + 1; return { roads: [], water: [], places: [] }; }))]);
     const roads = { features: parts.flatMap((p) => p.roads) }, water = { features: parts.flatMap((p) => p.water) };
     if (id !== job) return;
-    const r = await inWorker({ id, heights, w, h, cell, step: w * h > 700000 ? 2 : 1, start: [a[0] - x0, a[1] - y0], via: v && [v[0] - x0, v[1] - y0], end: [b[0] - x0, b[1] - y0],
+    const r = await inWorker({ id, heights, w, h, cell, step: w * h > 700000 ? 2 : 1, start: [a[0] - x0, a[1] - y0], vias: all.slice(1, -1).map((v) => [v[0] - x0, v[1] - y0]), end: [b[0] - x0, b[1] - y0],
       trees, ways: Land.linesFor(roads, x0, y0, w, h, Land.wayCode), creeks: Land.linesFor(water, x0, y0, w, h, Land.creekCode) }, [heights.buffer, trees.buffer]);
     if (id !== job) return;
     if (!r) return say('No track found', 'Every way there crosses ground too steep to route: 45°, or 52° in a narrow chute. Drag a point and try again.');
@@ -652,9 +656,27 @@ function placePin(at) {
   if (pins.length === 2) computeRoute();
   else { say('Now tap your end point', 'You can drag either point later.'); showVia(); }
 }
+let pop = null; // the small card that takes a middle point away
 function placeVia(at) {
-  viaPin = new maplibregl.Marker({ element: el('div.pin.via'), draggable: true }).setLngLat(at).addTo(map);
-  viaPin.on('dragend', computeRoute);
+  const pin = new maplibregl.Marker({ element: el('div.pin.via', { role: 'button', tabindex: 0 }), draggable: true }).setLngLat(at).addTo(map), dot = pin.getElement();
+  pin.on('dragstart', () => pop?.remove());
+  pin.on('dragend', () => { if (pins.length === 2) computeRoute(); });
+  dot.onclick = (e) => {
+    e.stopPropagation(); // not a tap on the map
+    pop?.remove();
+    pop = new maplibregl.Popup({ closeButton: false, offset: 16 }).setLngLat(pin.getLngLat()).setDOMContent(el('button.drop', { type: 'button', onclick: () => dropVia(pin) }, `Remove point ${vias.indexOf(pin) + 1}`)).addTo(map);
+  };
+  dot.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dot.onclick(e); } };
+  vias.push(pin);
+  numberVias();
+}
+const numberVias = () => vias.forEach((p, i) => { p.getElement().textContent = i + 1; p.getElement().setAttribute('aria-label', `Middle point ${i + 1}`); });
+function dropVia(pin) {
+  pop?.remove();
+  pin.remove();
+  vias.splice(vias.indexOf(pin), 1);
+  numberVias();
+  computeRoute();
 }
 
 checkSaved();
@@ -698,8 +720,8 @@ loaded.then(() => {
   $('clear').onclick = () => {
     job++;
     pins.splice(0).forEach((p) => p.remove());
-    viaPin?.remove();
-    viaPin = null;
+    pop?.remove();
+    vias.splice(0).forEach((p) => p.remove());
     adding = false;
     showVia();
     setRoute(null);

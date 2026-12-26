@@ -81,9 +81,15 @@ test('goes round a hill instead of over it', () => {
   assert.ok(R.solve({ ...flat, heights: hill }).stats.gain < 25);
 });
 test('the line goes through a middle point', () => {
-  const r = R.solve({ ...flat, heights: flat.heights.slice(), via: [50, 20] });
+  const r = R.solve({ ...flat, heights: flat.heights.slice(), vias: [[50, 20]] });
   assert.ok(r.path.some(([x, y]) => Math.hypot(x - 50, y - 20) < 1.5));
   assert.ok(r.stats.distance > 900 && r.stats.distance < 1000);
+  assert.ok(!r.path.some((p, i) => i && p[0] === r.path[i - 1][0] && p[1] === r.path[i - 1][1]), 'no doubled point');
+});
+test('the line goes through three middle points in the order given', () => {
+  const want = [[70, 20], [30, 80], [50, 50]], r = R.solve({ ...flat, heights: flat.heights.slice(), vias: want });
+  const at = want.map(([a, b]) => r.path.findIndex(([x, y]) => Math.hypot(x - a, y - b) < 1.5));
+  assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], at.join());
   assert.ok(!r.path.some((p, i) => i && p[0] === r.path[i - 1][0] && p[1] === r.path[i - 1][1]), 'no doubled point');
 });
 // A 40 degree face, 200 m high, with one groove or rib 60 m either side of x = 900 and the points 400 m to the side.

@@ -192,8 +192,29 @@ const scenarios = {
     assert.ok((await line()) < 25, `passes ${await line()} m from the point`); await shot(p, 'middle');
     const box = await p.locator('.pin.via').boundingBox(); await p.mouse.move(box.x + 7, box.y + 7); await p.mouse.down(); await p.mouse.move(box.x + 7, box.y - 45, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(300); await ready();
     assert.ok((await line()) > 40, 'follows the dragged point');
-    await p.click('#via'); await p.waitForTimeout(300); await ready(); assert.equal(await miles(), from); assert.equal(await p.locator('.pin').count(), 2);
+    await p.click('.pin.via'); await p.click('.drop'); await p.waitForTimeout(300); await ready(); assert.equal(await miles(), from); assert.equal(await p.locator('.pin').count(), 2);
     await p.click('#via'); await p.click('#clear'); assert.equal(await p.isVisible('#via'), false); assert.equal(await p.locator('.pin').count(), 0);
+    return p;
+  },
+  async waypoints() { // three middle points: added, kept in order, saved, moved, removed one at a time
+    const p = await open(), A = [-149.1988, 60.7957], B = [-149.1424, 60.782], V = [[-149.184, 60.796], [-149.168, 60.786], [-149.155, 60.789]];
+    const title = () => p.textContent('#r-title'), text = () => p.textContent('#via');
+    const ready = async () => { await p.waitForTimeout(300); await p.waitForFunction(() => /ft up/.test(document.querySelector('#r-title').textContent) && !document.querySelector('#via').hidden, null, { timeout: 30000 }); };
+    const passes = (pts) => p.evaluate((pts) => { const c = window.__map.getSource('route').serialize().data.geometry.coordinates; return pts.map((q) => { const d = c.map((x) => Math.hypot((x[0] - q[0]) * 54400, (x[1] - q[1]) * 111400)), m = Math.min(...d); return [Math.round(m), d.indexOf(m)]; }); }, pts);
+    const inOrder = async (pts) => { const got = await passes(pts); assert.ok(got.every(([d, i], k) => d < 30 && (!k || i > got[k - 1][1])), JSON.stringify(got)); };
+    await route(p, 'plain', A, B); const plain = await title();
+    for (const [i, v] of V.entries()) { const y0 = (await p.evaluate((x) => window.__map.project(x), v)).y; await p.click('#via'); await p.waitForTimeout(400); const q = await p.evaluate((x) => window.__map.project(x), v); console.log('the card moved the map by', Math.round(q.y - y0), 'px'); await p.touchscreen.tap(q.x, q.y); await ready(); await inOrder(V.slice(0, i + 1)); assert.equal(await p.locator('.pin.via').count(), i + 1); }
+    assert.equal(await p.isDisabled('#via'), true); assert.match(await text(), /tap one to remove/); assert.equal((await p.$$eval('.pin.via', (e) => e.map((x) => x.textContent))).join(''), '123');
+    const three = await title(); assert.notEqual(three, plain); await shot(p, 'way-three');
+    await p.click('#b-check'); await p.waitForSelector('#sheet[open]'); await p.click('#s-close');
+    await p.click('#save'); await p.waitForSelector('.saved'); await p.click('#s-close');
+    const kept = await p.evaluate(() => Object.entries(localStorage).find(([, v]) => /"ends"/.test(v))); assert.equal(JSON.parse(kept[1])[0].vias.length, 3);
+    await p.click('.pin.via >> nth=1'); assert.equal(await p.textContent('.drop'), 'Remove point 2'); await shot(p, 'way-drop'); await p.click('.drop'); await ready(); await inOrder([V[0], V[2]]); assert.equal((await p.$$eval('.pin.via', (e) => e.map((x) => x.textContent))).join(''), '12'); assert.match(await text(), /2 of 3/);
+    const again = async () => { await p.click('#b-saved'); await p.waitForSelector('.saved'); await p.locator('.saved button', { hasText: /map/i }).first().click(); await ready(); };
+    await again(); assert.equal(await title(), three, 'a saved line comes back whole'); await inOrder(V);
+    await p.evaluate(([k, v]) => { const all = JSON.parse(v), { vias, ...old } = all[0]; localStorage.setItem(k, JSON.stringify([{ ...old, via: vias[0] }])); }, kept);
+    await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await again(); assert.equal(await p.locator('.pin.via').count(), 1, 'a line saved the old way still opens'); await inOrder([V[0]]);
+    await p.click('#clear'); assert.equal(await p.locator('.pin').count(), 0); assert.equal(await p.locator('.maplibregl-popup').count(), 0);
     return p;
   },
   async plan() {
