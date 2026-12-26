@@ -28,6 +28,7 @@ A phone-first ski touring planner for one continuous piece of Southcentral Alask
 | Trip timeline | Counts back from dark: leave home, start, turn around, back at the car |
 | Safety notes | Survival, avalanche and glacier, each acknowledged before first use |
 | Up-track | Tap start, tap end. Roads and trails cost about half of open ground, thick trees up to four times as much. Climbing, losing height, sidehilling and creek beds all cost extra. Cost rises steeply above 25°. Ground of 45° or more is blocked, except on mapped trails, in narrow chutes (up to 52°) and within about 40 m of your points. **Add middle point** makes the line pass through a place you tap |
+| Saved lines | Save a line or one place, on this phone only. Each time the app opens it checks them for up to six days against your limits: 8 in of new snow in 24 h, 30 mph gusts, clear sky, below freezing at the high point, danger no higher than Moderate. "Conditions look supportive" needs an official rating for the whole line, so it only appears for today and tomorrow. Other days say "Weather looks supportive". A DIY estimate can hold a day back, never carry it. A web page cannot alert you while it is closed |
 | How it reads steep ground | It looks 50 m to each side across the slope. Both sides higher is a chute, priced as a boot pack straight up. Both sides lower is a rib, cheaper than an open face. A crest that is steep on both sides costs four times as much |
 
 If a feed cannot be reached, the app shows invented data labelled **SAMPLE**.

@@ -98,7 +98,16 @@ label.set { display: flex; justify-content: space-between; align-items: center; 
 label.set select { font: inherit; color: var(--text); background: #0d1218; border: 1px solid var(--line); border-radius: 22px; height: 44px; padding: 0 12px; }
 #r-more { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #r-more button { height: 44px; border-radius: 22px; border: 1px solid var(--accent); background: none; }
-#via { justify-self: start; min-height: 36px; border: 0; background: none; padding: 0; color: var(--accent); text-align: left; }
+#line-more { display: flex; justify-content: space-between; gap: 16px; }
+#line-more:not(:has(button:not([hidden]))) { display: none; }
+#line-more button, #saved-note { min-height: 36px; border: 0; background: none; padding: 0; color: var(--accent); text-align: left; }
+#saved-note.good { color: #9be39b; }
+.saved { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.saved > input { font: inherit; font-size: 16px; color: var(--text); background: none; border: 0; border-bottom: 1px dashed var(--line); padding: 6px 0; width: 100%; }
+.saved .day-yes { border-color: #50b848; }
+.saved .day-weather { border-color: #50b848; border-style: dashed; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pair button { height: 44px; border-radius: 22px; border: 1px solid var(--line); background: none; }
 #wx-now, .fine button { border: 0; background: none; padding: 0; color: var(--accent); }
 #wx-now { min-height: 32px; text-align: right; }
 .fine button { font-size: 11px; text-decoration: underline; padding: 6px 0; }

@@ -74,6 +74,31 @@ async function result(page, name) {
 const sheet = (page) => page.$eval('#sheet', (e) => e.innerText);
 
 const scenarios = {
+  async saved() { // save a line and a place, change limits, reopen, show it again, remove
+    const p = await open(), note = () => p.textContent('#saved-note'), body = () => p.textContent('#s-body');
+    const done = () => p.waitForFunction(() => document.querySelector('.saved .box') && !/Checking/.test(document.querySelector('#s-body').textContent), null, { timeout: 20000 });
+    const states = () => p.$$eval('.saved:first-of-type .box', (b) => b.map((x) => /day-(\w+)/.exec(x.className)?.[1]).filter(Boolean).join());
+    assert.equal(await p.isHidden('#saved-note'), true);
+    await route(p, 'tincan', [-149.1988, 60.7957], [-149.1424, 60.782]); const title = await p.textContent('#r-title');
+    await p.click('#save'); await done(); await shot(p, 'saved');
+    assert.match(await states(), /^(no,)?(no|weather)(,weather){3,4}$/); assert.match(await body(), /Weather only: no official danger rating this far ahead/);
+    if (/^no/.test(await states())) assert.match(await body(), /Official danger, Turnagain Pass and Girdwood: High/i);
+    await p.selectOption('[data-limit=wind]', '25'); await p.waitForFunction(() => /no,no,no,no/.test([...document.querySelectorAll('.saved .box')].map((x) => /day-(\w+)/.exec(x.className)?.[1]).filter(Boolean).join()), null, { timeout: 15000 });
+    assert.match(await body(), /Gusts to 30 mph/); await p.selectOption('[data-limit=wind]', '30');
+    await p.fill('.saved input', 'My Tincan'); await p.press('.saved input', 'Enter'); await done(); await p.click('#s-close');
+    await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await p.waitForFunction(() => /^My Tincan: weather looks supportive .* no official rating/.test(document.querySelector('#saved-note').textContent), null, { timeout: 20000 });
+    await settle(p); await shot(p, 'saved-note'); await p.click('#saved-note'); await done(); await p.click('.saved .pair button:first-child');
+    await p.waitForFunction(() => /ft up/.test(document.querySelector('#r-title').textContent), null, { timeout: 30000 }); assert.equal(await p.textContent('#r-title'), title); assert.equal(await p.isHidden('#saved-note'), true);
+    await p.click('#clear'); assert.equal(await p.isVisible('#saved-note'), true);
+    await p.evaluate(() => window.__map.jumpTo({ center: [-149.2549, 61.7824], zoom: 13 })); await settle(p);
+    const k = await p.evaluate(() => window.__map.project([-149.2549, 61.7824])); await p.touchscreen.tap(k.x, k.y); await p.waitForTimeout(400);
+    assert.equal(await p.textContent('#save'), 'Save this place'); await p.click('#save'); await p.waitForFunction(() => document.querySelectorAll('.saved').length === 2);
+    assert.equal(await p.inputValue('.saved:nth-of-type(2) input'), 'Marmot Peak');
+    const drop = '.saved .pair button:last-child'; await p.click(drop); assert.equal(await p.locator('.saved').count(), 2, 'one tap does not remove'); await p.click(drop); await p.waitForFunction(() => document.querySelectorAll('.saved').length === 1);
+    await p.click('#s-close'); await p.click('#clear');
+    await p.route('https://api.open-meteo.com/**', (r) => r.abort()); await p.evaluate(() => caches.delete('feeds-v1')); await p.reload(); await p.waitForFunction(() => /could not be checked/.test(document.querySelector('#saved-note').textContent), null, { timeout: 30000 });
+    return p;
+  },
   async middle() { // a middle point sends the line up Lost Couloir, can be dragged, cancelled and removed
     const p = await open();
     const A = [-149.28111, 61.7937], B = [-149.30317, 61.79302], V = [-149.30102, 61.79479];

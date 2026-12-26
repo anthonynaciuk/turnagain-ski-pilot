@@ -11,6 +11,7 @@ import './safety.js';
 import { $, el } from './dom.js';
 import { ALL_VIEW, AREA, ASSUMED_BANDS, BANDS_FT, DETAIL, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, cellsIn, detailed, inArea, middle, regionAt } from './regions.js';
 import * as Diy from './diy.js';
+import * as Saved from './saved.js';
 import { offerIntro } from './intro.js';
 import { WIND, addSymbols, buildStyle, fillLegend, tint } from './style.js';
 
@@ -447,6 +448,8 @@ $('b-time').onclick = () => route && Sheets.timelineSheet({ route, time: picked(
 
 /** The middle point: the line goes through it. The button adds it with the next tap, or takes it away. */
 function showVia() {
+  $('save').hidden = pins.length !== 1 && !route;
+  $('save').textContent = pins.length === 1 ? 'Save this place' : 'Save line';
   $('via').hidden = pins.length < 2;
   $('via').textContent = viaPin ? 'Remove middle point' : adding ? 'Cancel' : 'Add middle point';
 }
@@ -457,6 +460,66 @@ $('via').onclick = () => {
   else say(...told);
   showVia();
 };
+
+// ---- saved lines ----
+let checked = null; // the last check of every saved line
+const checkSaved = async () => {
+  const items = Saved.list();
+  $('saved-note').hidden = !items.length || pins.length > 0;
+  $('saved-note').textContent = `Checking ${items.length} saved…`;
+  $('saved-note').classList.remove('good');
+  if (!items.length) { checked = []; return; }
+  try { checked = await Saved.checkAll({ near: weather, far: wideWeather }, items); } catch (e) { console.warn('Saved lines:', e); checked = items.map((item) => ({ item, days: [], problem: 'Something went wrong while checking.' })); }
+  $('saved-note').textContent = `${Saved.headline(checked)} ›`;
+  $('saved-note').classList.toggle('good', checked.some((r) => r.days.some((d) => d.state === 'yes')));
+};
+const savedSheet = () => {
+  const token = sheetFor = { saved: true }, on = { open: showSaved, changed: async () => { checked = null; await checkSaved(); if (sheetFor === token) draw(); } };
+  const draw = () => { const y = $('sheet').scrollTop; Saved.savedSheet(checked, on); $('sheet').scrollTop = y; };
+  draw();
+  if (!checked) checkSaved().then(() => { if (sheetFor === token) draw(); });
+};
+$('b-saved').onclick = $('saved-note').onclick = savedSheet;
+/** A name from the map: the nearest mapped peak or pass within half a mile, or the area. */
+async function nameFor([lon, lat]) {
+  const near = (p) => Math.hypot((p[0] - lon) * 53000, (p[1] - lat) * 111400);
+  try {
+    const all = (await Promise.all(cellsIn([lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01]).map(Land.groundOf))).flatMap((g) => g.places.features ?? g.places);
+    const [best] = all.filter((f) => f.geometry.type === 'Point' && f.properties.name && ['peak', 'pass'].includes(f.properties.kind)).sort((a, b) => near(a.geometry.coordinates) - near(b.geometry.coordinates));
+    if (best && near(best.geometry.coordinates) < 800) return best.properties.name.replace(/\s+/g, ' ');
+  } catch (e) { console.warn('Name:', e); }
+  return `Line near ${regionAt(lon, lat)?.name ?? Diy.diyAt(lon, lat)?.name ?? `${lat.toFixed(2)}, ${lon.toFixed(2)}`}`;
+}
+$('save').onclick = async () => {
+  const lngLat = (p) => { const { lng, lat } = p.getLngLat(); return [+lng.toFixed(5), +lat.toFixed(5)]; }, mine = route, ends = pins.map(lngLat);
+  $('save').disabled = true;
+  try {
+    let item;
+    if (ends.length === 1) {
+      const [lon, lat] = ends[0], metres = (await T.heightWindow(Math.floor(T.lonToX(lon, 13)), Math.floor(T.latToY(lat, 13)), 1, 1))[0];
+      item = { kind: 'place', top: ends[0], metres: Math.round(metres), points: ends };
+    } else {
+      const s = mine.samples, top = s.reduce((b, p) => (p.elev > b.elev ? p : b)), every = Math.max(1, Math.ceil(s.length / 12)), at = (p) => [+p.lon.toFixed(4), +p.lat.toFixed(4)];
+      item = { kind: 'line', ends, via: viaPin && lngLat(viaPin), top: at(top), metres: Math.round(top.elev), points: [...s.filter((_, i) => i % every === 0).map(at), at(s.at(-1)), at(top)] };
+    }
+    const problem = Saved.add({ ...item, name: await nameFor(item.kind === 'line' ? ends[1] : ends[0]) });
+    if (problem) return say('Not saved', problem);
+    checked = null;
+    savedSheet();
+  } catch (e) { console.warn(e); say('Not saved', 'Check your connection and try again.'); }
+  finally { $('save').disabled = false; }
+};
+/** Puts a saved line back on the map and works it out again, or the place as a start point. */
+async function showSaved(item) {
+  $('sheet').close();
+  await loaded;
+  $('clear').onclick();
+  const all = item.ends ? [...item.ends, ...(item.via ? [item.via] : [])] : [item.top], lo = [0, 1].map((k) => Math.min(...all.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...all.map((p) => p[k])));
+  map.fitBounds([lo, hi], { duration: 0, maxZoom: 13.5, padding: { top: 130, bottom: 40, left: 50, right: 50 } });
+  if (!item.ends) return placePin(item.top);
+  if (item.via) placeVia(item.via);
+  item.ends.forEach(placePin);
+}
 
 async function computeRoute() {
   const id = ++job, z = T.BASE_Z;
@@ -492,6 +555,7 @@ async function computeRoute() {
     await attach(r);
     if (id !== job) return;
     route = r;
+    showVia();
     showFlags();
     const over = r.samples.filter((p) => p.above).length * r.spacing, out = r.samples.filter((p) => p.bare).length;
     const s = r.stats, mi = (m) => (m / 1609.344).toFixed(1), ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
@@ -503,6 +567,28 @@ async function computeRoute() {
     if (id === job) say('Could not compute a track', 'Check your connection, then drag a point to retry.');
   } finally { if (id === job) { $('busy').hidden = true; showVia(); } }
 }
+
+function placePin(at) {
+  const pin = new maplibregl.Marker({ element: el(pins.length ? 'div.pin.end' : 'div.pin'), draggable: true }).setLngLat(at).addTo(map);
+  pin.on('dragend', () => { if (pins.length === 2) computeRoute(); });
+  pins.push(pin);
+  $('clear').hidden = false;
+  $('saved-note').hidden = true;
+  if (pins.length === 2) computeRoute();
+  else { say('Now tap your end point', 'You can drag either point later.'); showVia(); }
+}
+function placeVia(at) {
+  viaPin = new maplibregl.Marker({ element: el('div.pin.via'), draggable: true }).setLngLat(at).addTo(map);
+  viaPin.on('dragend', computeRoute);
+}
+
+checkSaved();
+// A phone keeps the page asleep for hours. Coming back to it then counts as opening the app: read every feed again.
+let slept = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) slept = Date.now();
+  else if (slept && Date.now() - slept > 2 * Plan.HOUR && navigator.onLine && !pins.length && !$('sheet').open) location.reload();
+});
 
 startWeather().catch((e) => { console.warn(e); $('when').textContent = 'Weather unavailable'; });
 styled.then(showZones); // the danger areas first, before the terrain is in
@@ -526,17 +612,11 @@ loaded.then(() => {
     const dot = !ending && !$('coach') && stationAt(e.point, 18);
     if (dot) return showOwn(dot);
     if (adding) {
-      viaPin = new maplibregl.Marker({ element: el('div.pin.via'), draggable: true }).setLngLat(e.lngLat).addTo(map);
-      viaPin.on('dragend', computeRoute);
+      placeVia(e.lngLat);
       return computeRoute();
     }
     if (pins.length === 2) return;
-    const pin = new maplibregl.Marker({ element: el(pins.length ? 'div.pin.end' : 'div.pin'), draggable: true }).setLngLat(e.lngLat).addTo(map);
-    pin.on('dragend', () => { if (pins.length === 2) computeRoute(); });
-    pins.push(pin);
-    $('clear').hidden = false;
-    if (pins.length === 2) computeRoute();
-    else say('Now tap your end point', 'You can drag either point later.');
+    placePin(e.lngLat);
   });
   offerIntro({ map, hasRoute: () => !!route, regional });
   $('clear').onclick = () => {
@@ -551,6 +631,7 @@ loaded.then(() => {
     showFlags();
     $('busy').hidden = true;
     $('clear').hidden = true;
+    $('saved-note').hidden = !Saved.list().length;
     say('Tap the map to set your start', START_TEXT);
   };
 });
