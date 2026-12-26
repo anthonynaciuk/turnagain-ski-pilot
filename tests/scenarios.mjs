@@ -74,6 +74,26 @@ async function result(page, name) {
 const sheet = (page) => page.$eval('#sheet', (e) => e.innerText);
 
 const scenarios = {
+  async middle() { // a middle point sends the line up Lost Couloir, can be dragged, cancelled and removed
+    const p = await open();
+    const A = [-149.28111, 61.7937], B = [-149.30317, 61.79302], V = [-149.30102, 61.79479];
+    await p.evaluate((b) => window.__map.jumpTo({ center: b, zoom: 13 }), B); await settle(p);
+    const first = await route(p, 'direct', A, B);
+    const miles = async () => parseFloat(await p.textContent('#r-title')), at = (q) => p.evaluate((x) => window.__map.project(x), q);
+    const ready = () => p.waitForFunction(() => /ft up/.test(document.querySelector('#r-title').textContent) && !document.querySelector('#via').hidden, null, { timeout: 30000 });
+    const from = await miles();
+    await p.click('#via'); assert.match(await p.textContent('#r-title'), /Tap where/); await p.click('#via'); assert.equal(await miles(), from, 'cancel puts the card back');
+    await p.click('#via'); const v = await at(V); await p.touchscreen.tap(v.x, v.y); await ready();
+    const r = await result(p, 'through the couloir');
+    assert.ok((await miles()) < from); assert.match(r.warn, /expect a boot pack/); assert.equal(await p.locator('.pin.via').count(), 1);
+    const line = () => p.evaluate((q) => { const s = window.__map.getSource('route').serialize().data.geometry.coordinates; return Math.min(...s.map((c) => Math.hypot((c[0] - q[0]) * 52600, (c[1] - q[1]) * 111400))); }, V);
+    assert.ok((await line()) < 25, `passes ${await line()} m from the point`); await shot(p, 'middle');
+    const box = await p.locator('.pin.via').boundingBox(); await p.mouse.move(box.x + 7, box.y + 7); await p.mouse.down(); await p.mouse.move(box.x + 7, box.y - 45, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(300); await ready();
+    assert.ok((await line()) > 40, 'follows the dragged point');
+    await p.click('#via'); await p.waitForTimeout(300); await ready(); assert.equal(await miles(), from); assert.equal(await p.locator('.pin').count(), 2);
+    await p.click('#via'); await p.click('#clear'); assert.equal(await p.isVisible('#via'), false); assert.equal(await p.locator('.pin').count(), 0);
+    return p;
+  },
   async plan() {
     const p = await open();
     assert.equal(await p.textContent('#danger'), 'High');

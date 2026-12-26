@@ -27,7 +27,8 @@ A phone-first ski touring planner for one continuous piece of Southcentral Alask
 | Terrain flags | Avalanche slopes above, steep drop below, narrow ridge, glacier. From elevation and the map only |
 | Trip timeline | Counts back from dark: leave home, start, turn around, back at the car |
 | Safety notes | Survival, avalanche and glacier, each acknowledged before first use |
-| Up-track | Tap start, tap end. Roads and trails cost about half of open ground, thick trees up to four times as much. Climbing, losing height, sidehilling and creek beds all cost extra. Cost rises steeply above 25°. Ground of 45° or more is blocked, except on mapped trails and within about 40 m of your two points |
+| Up-track | Tap start, tap end. Roads and trails cost about half of open ground, thick trees up to four times as much. Climbing, losing height, sidehilling and creek beds all cost extra. Cost rises steeply above 25°. Ground of 45° or more is blocked, except on mapped trails, in narrow chutes (up to 52°) and within about 40 m of your points. **Add middle point** makes the line pass through a place you tap |
+| How it reads steep ground | It looks 50 m to each side across the slope. Both sides higher is a chute, priced as a boot pack straight up. Both sides lower is a rib, cheaper than an open face. A crest that is steep on both sides costs four times as much |
 
 If a feed cannot be reached, the app shows invented data labelled **SAMPLE**.
 
@@ -36,12 +37,17 @@ If a feed cannot be reached, the app shows invented data labelled **SAMPLE**.
 | Route | Result |
 |---|---|
 | Tincan lot to top of Tincan | 2.7 mi, 2.0 on the ski trail |
-| Highway at the pass to Sunburst | 5.6 mi, 2.9 on road or trail, then straight up the drainage. Loses 135 ft |
+| Highway at the pass to Sunburst | 4.7 mi, then up the ridge instead of the drainage below it (5.6 mi before 26 December 2026) |
 | Eddie's lot to Eddie's ridge | 3.4 mi, 1.7 on the trail through the trees |
 | Sunburst lot to Pastoral | 4.7 mi, up the drainage and over the shoulder |
 | Sunburst lot to point 4,226 (Magnum side) | 3.9 mi |
 
 End points were picked from the elevation data, because the open data has no points for Sunburst, Magnum or Eddies. No one has checked these lines on snow.
+
+**Hatcher Pass, checked against a local skier's lines.** `tests/routes.mjs` keeps eleven of them and reports any that move by more than 10%.
+- **On or close to the line:** The Pinnacle from the west and south, Souvenir Peak, Seth Holden Hut to Dnigi Hut, the hut routes, Government Peak, Marmot.
+- **Needs a middle point:** Lost Couloir, Marmot Ridge by the southeast ridge, The Pinnacle from the east.
+- **A line in a chute is not advice to go there.** The router does not read the snowpack.
 
 Four more checks in Hatcher Pass and Thompson Pass follow mapped trails where they exist: Hatch Peak 1.0 mi, Marmot 1.4 mi, Gold Mint valley 7.4 mi, Girls Mountain 4.3 mi.
 

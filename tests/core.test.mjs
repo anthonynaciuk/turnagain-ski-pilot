@@ -80,6 +80,30 @@ test('goes round a hill instead of over it', () => {
   const hill = field(100, 100, 9, (x, y) => 100 + 120 * Math.exp(-((x - 450) ** 2 + (y - 430) ** 2) / 30000));
   assert.ok(R.solve({ ...flat, heights: hill }).stats.gain < 25);
 });
+test('the line goes through a middle point', () => {
+  const r = R.solve({ ...flat, heights: flat.heights.slice(), via: [50, 20] });
+  assert.ok(r.path.some(([x, y]) => Math.hypot(x - 50, y - 20) < 1.5));
+  assert.ok(r.stats.distance > 900 && r.stats.distance < 1000);
+  assert.ok(!r.path.some((p, i) => i && p[0] === r.path[i - 1][0] && p[1] === r.path[i - 1][1]), 'no doubled point');
+});
+// A 40 degree face, 200 m high, with one groove or rib 60 m either side of x = 900 and the points 400 m to the side.
+const face = (k) => (x, y) => 100 + Math.max(0, Math.min(200, (y - 400) * Math.tan((40 * Math.PI) / 180))) + k * Math.max(0, 1 - Math.abs(x - 900) / 60) * Math.max(0, Math.min(1, (y - 380) / 60, (740 - y) / 60));
+test('a chute is chosen over the open face beside it', () => {
+  const r = R.solve({ heights: field(200, 120, 9, face(-30)), w: 200, h: 120, cell: 9, step: 1, start: [70, 20], end: [70, 100] });
+  const mid = r.path.filter(([, y]) => y * 9 > 480 && y * 9 < 580);
+  assert.ok(mid.length && mid.every(([x]) => Math.abs(x * 9 - 900) < 45), JSON.stringify(mid));
+});
+test('shape: chute above 0, rib below 0, open face 0', () => {
+  for (const [k, ok] of [[-30, (v) => v > 7], [30, (v) => v < -7], [0, (v) => Math.abs(v) < 1]]) {
+    const g = R.buildGrid(field(200, 120, 9, face(k)), 200, 120, 9, 1);
+    assert.ok(ok(g.shape[58 * 200 + 99]), `${k}: ${g.shape[58 * 200 + 99]}`);
+  }
+});
+test('a crest is judged by its gentler side', () => {
+  const ridge = (a, b) => R.buildGrid(field(60, 60, 9, (x) => 500 - (x < 270 ? (270 - x) * Math.tan((a * Math.PI) / 180) : (x - 270) * Math.tan((b * Math.PI) / 180))), 60, 60, 9, 1);
+  const top = (g) => Math.max(...[28, 29, 30, 31].map((c) => R.crestAngle(g, 30 * 60 + c)));
+  assert.ok(top(ridge(50, 48)) > 38); assert.ok(top(ridge(50, 25)) < 26);
+});
 test('burned lines have no gaps', () => {
   const b = R.burnLines([{ code: 1, pts: [[0.5, 0.5], [9.5, 6.5]] }], 10, 8);
   for (let x = 0; x < 10; x++) assert.ok([0, 1, 2, 3, 4, 5, 6, 7].some((y) => b[y * 10 + x]));

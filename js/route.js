@@ -1,9 +1,12 @@
 // Up-track finder: A* over the terrain. Pure functions, no DOM; runs in a worker.
 // Cost per metre = slope angle x trees x track steepness x sidehill, cheaper on trails and
 // roads, plus a charge for every metre climbed so that gaining and losing height never pays.
+// Steep ground is priced by its shape: a narrow chute is a boot pack, a rib is cheaper than an
+// open face, and a crest that is steep on both sides is dearest.
 import { slopeFromHeights } from './terrain.js';
 
-export const MAX_SLOPE = 45; // never routed across, except right at the chosen end points
+export const MAX_SLOPE = 45; // never routed across, except in a chute and right at the chosen points
+const CHUTE_TOP = 52;        // steepest ground a boot pack up a chute may cross
 const COST = [[0, 1], [20, 1], [25, 1.4], [30, 3.5], [35, 14], [40, 45], [45, 110]];
 
 /** Cost multiplier for crossing ground of a given slope angle. */
@@ -23,6 +26,66 @@ export function margin([ax, ay], [bx, by], cell) {
   const dx = Math.abs(ax - bx), dy = Math.abs(ay - by), full = Math.max(1500 / cell, Math.hypot(dx, dy) * 0.35);
   const fits = (Math.sqrt((dx - dy) ** 2 + 4 * MOST) - dx - dy) / 4; // solves (dx + 2p)(dy + 2p) = MOST
   return Math.min(full, Math.max(5000 / cell, fits));
+}
+
+// ---- the shape of steep ground ----
+const SIDE = 50;     // metres to each side of the line, across the slope
+const FULL = 7;      // sides standing this many metres above the line make a chute
+const FACE = 1.25;   // open steep faces, where a slide can break wide
+const RIB = 0.75;    // ribs and ridges beside them
+const KNIFE = 4;     // crests that drop away steeply on both sides
+const within = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+/** Cost per metre of booting straight up a chute. */
+const bootCost = (deg) => 1.5 * (3 + Math.max(0, deg - 35) * 0.4 + Math.max(0, deg - 42));
+
+/**
+ * Looks across the slope on ground of 25° or more. Above 0: both sides stand at least that many metres higher (a chute).
+ * Below 0: both sides lie at least that far lower (a rib). 0: open face, or one side up and the other down.
+ */
+export function shapeOf(elev, slope, w, h, cell) {
+  const out = new Float32Array(w * h), R = SIDE / cell, edge = Math.ceil(R) + 2, k = cell < 14 ? 2 : 1;
+  const at = (x, y) => {
+    const c = Math.floor(x), r = Math.floor(y), a = x - c, b = y - r, i = r * w + c;
+    return (elev[i] * (1 - a) + elev[i + 1] * a) * (1 - b) + (elev[i + w] * (1 - a) + elev[i + w + 1] * a) * b;
+  };
+  for (let y = edge; y < h - edge; y++) for (let x = edge; x < w - edge; x++) {
+    const i = y * w + x;
+    if (slope[i] < 25) continue;
+    const gx = elev[i + k] - elev[i - k], gy = elev[i + k * w] - elev[i - k * w], n = Math.hypot(gx, gy);
+    if (!n) continue;
+    const px = (-gy / n) * R, py = (gx / n) * R, a = at(x + px, y + py) - elev[i], b = at(x - px, y - py) - elev[i];
+    out[i] = Math.min(a, b) > 0 ? Math.min(a, b) : Math.max(a, b) < 0 ? Math.max(a, b) : 0;
+  }
+  return out;
+}
+
+/** Angle of the gentler side of a crest, measured about 32 m out. 0 where the ground is no crest. */
+export function crestAngle({ elev, w, h, cell }, i) {
+  const n = Math.max(1, Math.round(32 / cell)), c = i % w, r = (i / w) | 0;
+  if (c < n || r < n || c >= w - n || r >= h - n) return 0;
+  let best = 0;
+  for (const [x, y] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+    const j = (y * w + x) * n;
+    best = Math.max(best, Math.min(elev[i] - elev[i + j], elev[i] - elev[i - j]) / (Math.hypot(x, y) * n * cell));
+  }
+  return (Math.atan(best) * 180) / Math.PI;
+}
+
+/** Cost of one cell of open ground: {cost, boot}, boot 0..1 = how far it counts as a boot pack up a chute. */
+function groundCost(grid, i) {
+  const { slope, mean, shape } = grid, side = shape[i], steep = within(slope[i], 28, 35), chute = within(side, 1, FULL);
+  let deg = slope[i] + (mean[i] - slope[i]) * chute; // walls beside a narrow chute must not count as its floor
+  if (chute > 0.5 && deg >= MAX_SLOPE && deg < CHUTE_TOP) deg = MAX_SLOPE - 0.1;
+  let cost = slopeCost(deg), boot = 0;
+  if (chute && steep) {
+    if (cost < Infinity) {
+      boot = chute * steep;
+      cost = cost ** (1 - boot) * Math.min(bootCost(deg), cost) ** boot;
+    }
+  } else if (side < -1) cost *= 1 + (RIB - 1) * within(-side, 1, 6) * within(slope[i], 22, 28);
+  else cost *= 1 + (FACE - 1) * steep;
+  if (side <= 0) cost *= 1 + (KNIFE - 1) * within(crestAngle(grid, i), 32, 40);
+  return { cost, boot };
 }
 
 export const TRAIL = 1, ROAD = 2;
@@ -69,24 +132,27 @@ export function gradeCost(g) {
 export function buildGrid(h, w, hgt, cell, step, { trees, ways, creeks } = {}) {
   const s = slopeFromHeights(h, w, hgt, () => cell);
   const gw = Math.floor(w / step), gh = Math.floor(hgt / step);
-  const elev = new Float32Array(gw * gh), slope = new Float32Array(gw * gh);
+  const elev = new Float32Array(gw * gh), slope = new Float32Array(gw * gh), mean = new Float32Array(gw * gh);
   const tree = new Float32Array(gw * gh), way = new Uint8Array(gw * gh), creek = new Uint8Array(gw * gh);
   for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) {
-    let e = 0, m = 0, t = 0;
+    let e = 0, m = 0, t = 0, sum = 0;
     const o = r * gw + c;
     for (let a = 0; a < step; a++) for (let b = 0; b < step; b++) {
       e += h[(r * step + a + 1) * (w + 2) + c * step + b + 1];
       const i = (r * step + a) * w + c * step + b;
       m = Math.max(m, s[i]);
+      sum += s[i];
       if (trees) t += trees[i] / 255;
       if (ways) way[o] = Math.max(way[o], ways[i]);
       if (creeks) creek[o] = Math.max(creek[o], creeks[i]);
     }
     elev[o] = e / (step * step);
     slope[o] = m;
+    mean[o] = sum / (step * step);
     tree[o] = t / (step * step);
   }
-  return { elev: soften(elev, gw, gh), slope, tree, way, creek, w: gw, h: gh, cell: cell * step };
+  const even = soften(elev, gw, gh);
+  return { elev: even, slope, mean, shape: shapeOf(even, slope, gw, gh, cell * step), tree, way, creek, w: gw, h: gh, cell: cell * step };
 }
 
 class Heap {
@@ -135,9 +201,10 @@ export function findPath(grid, start, end) {
   const { elev, slope, tree, way, creek, w, h, cell } = grid;
   const N = w * h, S = start[1] * w + start[0], E = end[1] * w + end[0];
   const near = Math.ceil(40 / cell);
-  const base = new Float32Array(N);
+  const base = new Float32Array(N), boot = new Float32Array(N);
   for (let i = 0; i < N; i++) {
-    let c = slopeCost(slope[i]);
+    let { cost: c, boot: b } = groundCost(grid, i);
+    if (b > 0.3) boot[i] = b;
     if (c === Infinity) {
       const x = i % w, y = (i / w) | 0;
       const byEnd = [start, end].some((p) => Math.abs(p[0] - x) <= near && Math.abs(p[1] - y) <= near);
@@ -178,7 +245,7 @@ export function findPath(grid, start, end) {
       if (!way[i] || !way[j]) {
         // How much the ground tilts across the direction of travel: long sidehills cost more.
         const t = (tan[i] + tan[j]) / 2, across = Math.sqrt(Math.max(0, t * t - grade * grade));
-        f *= gradeCost(grade) * (1 + SIDEHILL * Math.max(0, across - 0.15));
+        f *= (1 + (gradeCost(grade) - 1) * (1 - (boot[i] + boot[j]) / 2)) * (1 + SIDEHILL * Math.max(0, across - 0.15)); // booting goes straight up
       }
       const cost = g[i] + d * f + height(dz);
       if (cost < g[j]) {
@@ -318,12 +385,16 @@ export function describe(path, grid) {
   return { samples, spacing: total / n };
 }
 
-export function solve({ heights, w, h, cell, step, start, end, trees, ways = [], creeks = [] }) {
+export function solve({ heights, w, h, cell, step, start, via, end, trees, ways = [], creeks = [] }) {
   const grid = buildGrid(heights, w, h, cell, step, { trees, ways: burnLines(ways, w, h), creeks: burnLines(creeks, w, h) });
   const snap = (p) => [Math.min(grid.w - 1, Math.floor(p[0] / step)), Math.min(grid.h - 1, Math.floor(p[1] / step))];
-  const raw = findPath(grid, snap(start), snap(end));
-  if (!raw) return null;
-  const path = smooth(raw, grid);
+  const stops = [start, ...(via ? [via] : []), end].map(snap);
+  let path = [];
+  for (let i = 1; i < stops.length; i++) { // through the middle point, each half its own best line
+    const leg = findPath(grid, stops[i - 1], stops[i]);
+    if (!leg) return null;
+    path = path.concat(smooth(leg, grid).slice(i > 1 ? 1 : 0));
+  }
   const px = (v) => (v + 0.5) * step, { samples, spacing } = describe(path, grid);
   return { path: path.map(([c, r]) => [px(c), px(r)]), stats: routeStats(path, grid), spacing, samples: samples.map((s) => ({ ...s, x: px(s.x), y: px(s.y) })) };
 }

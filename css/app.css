@@ -98,6 +98,7 @@ label.set { display: flex; justify-content: space-between; align-items: center; 
 label.set select { font: inherit; color: var(--text); background: #0d1218; border: 1px solid var(--line); border-radius: 22px; height: 44px; padding: 0 12px; }
 #r-more { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #r-more button { height: 44px; border-radius: 22px; border: 1px solid var(--accent); background: none; }
+#via { justify-self: start; min-height: 36px; border: 0; background: none; padding: 0; color: var(--accent); text-align: left; }
 #wx-now, .fine button { border: 0; background: none; padding: 0; color: var(--accent); }
 #wx-now { min-height: 32px; text-align: right; }
 .fine button { font-size: 11px; text-decoration: underline; padding: 6px 0; }
@@ -131,6 +132,7 @@ label.set select { font: inherit; color: var(--text); background: #0d1218; borde
 
 .pin { width: 18px; height: 18px; border-radius: 50%; background: var(--bg); border: 2px solid #fff; box-shadow: 0 0 0 2px var(--bg); }
 .pin.end { border-radius: 3px; background: var(--route); }
+.pin.via { width: 14px; height: 14px; border-color: var(--route); background: #fff; }
 .pin::before { content: ""; position: absolute; inset: -13px; }
 .maplibregl-ctrl-group, .maplibregl-ctrl-scale { background: var(--glass) !important; color: var(--text) !important; border-color: var(--mute) !important; }
 .maplibregl-ctrl-scale { background: none !important; color: #fff !important; text-shadow: 0 0 3px #000, 0 0 3px #000; }

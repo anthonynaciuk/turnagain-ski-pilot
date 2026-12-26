@@ -382,7 +382,7 @@ function showZones() {
 // ---- up-track ----
 const worker = new Worker(new URL('./route-worker.js', import.meta.url), { type: 'module' });
 const pins = [];
-let job = 0;
+let job = 0, viaPin = null, adding = false; // the optional middle point, and whether the next tap sets it
 
 const say = (title, text = '', warn = '') => {
   $('r-title').textContent = title;
@@ -445,32 +445,48 @@ function showFlags() {
 $('b-check').onclick = () => route && Sheets.lineSheet({ route, time: picked() });
 $('b-time').onclick = () => route && Sheets.timelineSheet({ route, time: picked() });
 
+/** The middle point: the line goes through it. The button adds it with the next tap, or takes it away. */
+function showVia() {
+  $('via').hidden = pins.length < 2;
+  $('via').textContent = viaPin ? 'Remove middle point' : adding ? 'Cancel' : 'Add middle point';
+}
+let told = []; // what the card said before "tap the map"
+$('via').onclick = () => {
+  if (viaPin) { viaPin.remove(); viaPin = null; computeRoute(); }
+  else if ((adding = !adding)) { told = ['r-title', 'r-text', 'r-warn'].map((k) => $(k).textContent); say('Tap where the line should pass', 'The track will go through that point. You can drag it later.'); }
+  else say(...told);
+  showVia();
+};
+
 async function computeRoute() {
   const id = ++job, z = T.BASE_Z;
+  adding = false;
+  showVia();
   setRoute(null);
   route = null;
   showFlags();
-  const [a, b] = pins.map((p) => { const { lng, lat } = p.getLngLat(); return [T.lonToX(lng, z), T.latToY(lat, z)]; });
+  const [a, b, v] = [...pins, ...(viaPin ? [viaPin] : [])].map((p) => { const { lng, lat } = p.getLngLat(); return [T.lonToX(lng, z), T.latToY(lat, z)]; });
   const cell = T.metresPerPixel((a[1] + b[1]) / 2, z);
-  const span = Math.hypot(a[0] - b[0], a[1] - b[1]) * cell;
-  if (span < 60) return say('Points are too close', 'Drag one of them further away.');
-  if (span > LONGEST * Plan.MILE) return say('Points are too far apart', `The limit is ${LONGEST} miles in a straight line. These are ${(span / Plan.MILE).toFixed(1)} miles apart.`);
+  const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) * cell, span = v ? apart(a, v) + apart(v, b) : apart(a, b);
+  if (v ? Math.min(apart(a, v), apart(v, b)) < 60 : span < 60) return say('Points are too close', 'Drag one of them further away.');
+  if (span > LONGEST * Plan.MILE) return say('Points are too far apart', `The limit is ${LONGEST} miles in a straight line. These are ${(span / Plan.MILE).toFixed(1)} miles${v ? ' through the middle point' : ' apart'}.`);
   say('Finding a track…', span > 12000 ? 'Long lines load more terrain and take longer.' : '');
+  $('via').hidden = true; // back when the answer is in
   $('busy').textContent = 'Reading terrain…';
   $('busy').hidden = false;
   try {
-    const pad = margin(a, b, cell);
-    const x0 = Math.floor(Math.min(a[0], b[0]) - pad), y0 = Math.floor(Math.min(a[1], b[1]) - pad);
-    const w = Math.ceil(Math.max(a[0], b[0]) + pad) - x0, h = Math.ceil(Math.max(a[1], b[1]) + pad) - y0;
+    const all = v ? [a, v, b] : [a, b], lo = [0, 1].map((k) => Math.min(...all.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...all.map((p) => p[k])));
+    const pad = margin(lo, hi, cell), x0 = Math.floor(lo[0] - pad), y0 = Math.floor(lo[1] - pad);
+    const w = Math.ceil(hi[0] + pad) - x0, h = Math.ceil(hi[1] + pad) - y0;
     const W = T.xToLon(x0, z), E = T.xToLon(x0 + w, z), N = T.yToLat(y0, z), S = T.yToLat(y0 + h, z);
     const near = cellsIn([W, S, E, N]);
     const [heights, trees, ...parts] = await Promise.all([T.heightWindow(x0 - 1, y0 - 1, w + 2, h + 2), Land.treesFor(near, x0, y0, w, h), ...near.map(Land.groundOf)]);
     const roads = { features: parts.flatMap((p) => p.roads) }, water = { features: parts.flatMap((p) => p.water) };
     if (id !== job) return;
-    const r = await inWorker({ id, heights, w, h, cell, step: w * h > 700000 ? 2 : 1, start: [a[0] - x0, a[1] - y0], end: [b[0] - x0, b[1] - y0],
+    const r = await inWorker({ id, heights, w, h, cell, step: w * h > 700000 ? 2 : 1, start: [a[0] - x0, a[1] - y0], via: v && [v[0] - x0, v[1] - y0], end: [b[0] - x0, b[1] - y0],
       trees, ways: Land.linesFor(roads, x0, y0, w, h, Land.wayCode), creeks: Land.linesFor(water, x0, y0, w, h, Land.creekCode) }, [heights.buffer, trees.buffer]);
     if (id !== job) return;
-    if (!r) return say('No track found', 'Every way there crosses 45° or steeper ground. Drag a point and try again.');
+    if (!r) return say('No track found', 'Every way there crosses ground too steep to route: 45°, or 52° in a narrow chute. Drag a point and try again.');
     setRoute(r.path.map(([x, y]) => [T.xToLon(x + x0, z), T.yToLat(y + y0, z)]));
     for (const p of r.samples) { p.lon = T.xToLon(p.x + x0, z); p.lat = T.yToLat(p.y + y0, z); p.glacier = Land.onGlacier(water, p.lon, p.lat); }
     await attach(r);
@@ -481,11 +497,11 @@ async function computeRoute() {
     const s = r.stats, mi = (m) => (m / 1609.344).toFixed(1), ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
     say(`${mi(s.distance)} mi · ${ft(s.gain).toLocaleString()} ft up · about ${Math.floor(min / 60)} h ${min % 60} min`,
       `${out === r.samples.length ? 'No trail or tree data this far out.' : `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.${out ? ' Part of the line has no trail or tree data.' : ''}`} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.`,
-      [over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`].filter(Boolean).join('. '));
+      [over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`, s.over35 >= 60 && `${ft(s.over35).toLocaleString()} ft of it is 35° or steeper: expect a boot pack in avalanche terrain`].filter(Boolean).join('. '));
   } catch (e) {
     console.warn(e);
     if (id === job) say('Could not compute a track', 'Check your connection, then drag a point to retry.');
-  } finally { if (id === job) $('busy').hidden = true; }
+  } finally { if (id === job) { $('busy').hidden = true; showVia(); } }
 }
 
 startWeather().catch((e) => { console.warn(e); $('when').textContent = 'Weather unavailable'; });
@@ -494,7 +510,7 @@ loaded.then(() => {
   arrive();
   map.on('moveend', arrive);
   map.on('click', (e) => {
-    const ending = pins.length === 1 && map.getZoom() >= 8.5; // a long line's end may need a wider view
+    const ending = (pins.length === 1 || adding) && map.getZoom() >= 8.5; // a long line's end may need a wider view
     if (regional() && $('coach')) return goTo(REGIONS[0]); // the walkthrough lights up Turnagain; a DIY dot beside it must not answer
     if (regional() && !ending) { // too far out to plan: go to the area instead
       const dot = stationAt(e.point, 13);
@@ -509,6 +525,11 @@ loaded.then(() => {
     }
     const dot = !ending && !$('coach') && stationAt(e.point, 18);
     if (dot) return showOwn(dot);
+    if (adding) {
+      viaPin = new maplibregl.Marker({ element: el('div.pin.via'), draggable: true }).setLngLat(e.lngLat).addTo(map);
+      viaPin.on('dragend', computeRoute);
+      return computeRoute();
+    }
     if (pins.length === 2) return;
     const pin = new maplibregl.Marker({ element: el(pins.length ? 'div.pin.end' : 'div.pin'), draggable: true }).setLngLat(e.lngLat).addTo(map);
     pin.on('dragend', () => { if (pins.length === 2) computeRoute(); });
@@ -521,6 +542,10 @@ loaded.then(() => {
   $('clear').onclick = () => {
     job++;
     pins.splice(0).forEach((p) => p.remove());
+    viaPin?.remove();
+    viaPin = null;
+    adding = false;
+    showVia();
     setRoute(null);
     route = null;
     showFlags();

@@ -146,7 +146,11 @@ About 19,000 output tokens, $1.40 and 9 minutes, including docs and push (last m
 
 About 11,000 output tokens, $1.10 and 13 minutes, including docs and push (last minute estimated). Outside services: $0.
 
-**All twenty-four rounds: about 693,000 output tokens, 6 hours 33 minutes, $56.30.**
+## Round 25: route finder tuned on Hatcher lines, middle point (26 December 2026 UTC)
+
+About 44,000 output tokens, $5.80 and 17 minutes, including docs and push (last minute estimated). Outside services: $0.
+
+**All twenty-five rounds: about 737,000 output tokens, 6 hours 50 minutes, $62.10.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.
