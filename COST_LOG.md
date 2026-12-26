@@ -154,7 +154,13 @@ About 44,000 output tokens, $5.80 and 17 minutes, including docs and push (last 
 
 About 28,000 output tokens, $1.80 and 12 minutes, including docs and push (last minute estimated). Outside services: $0.
 
-**All twenty-six rounds: about 765,000 output tokens, 7 hours 2 minutes, $63.90.**
+## Round 27: offline maps (26 December 2026 UTC)
+
+About 31,000 output tokens, $1.90 and 19 minutes, including docs and push (last minute estimated). Outside services: $0.
+
+Space on the phone, measured: 18 to 38 MB per area (Turnagain 32), plus 4.5 MB for the app and about 2.5 MB of forecasts.
+
+**All twenty-seven rounds: about 796,000 output tokens, 7 hours 21 minutes, $65.80.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

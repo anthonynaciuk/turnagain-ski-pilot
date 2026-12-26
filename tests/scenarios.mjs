@@ -3,6 +3,8 @@
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const out = process.argv[2] ?? '.', only = process.argv.slice(3), base = process.env.BASE ?? 'http://localhost:8080/';
 const proxy = process.env.HTTPS_PROXY && { server: process.env.HTTPS_PROXY, bypass: 'localhost' };
@@ -10,7 +12,7 @@ const browser = await chromium.launch({ proxy, args: ['--use-angle=swiftshader',
 const iso = (h) => new Date(Date.now() + h * 36e5).toISOString().slice(0, 19), cors = { 'access-control-allow-origin': '*' };
 const forecast = JSON.parse(readFileSync(new URL('./fixtures/product-187829.json', import.meta.url)));
 
-async function open({ endsIn = 20, ack = true, intro = false, storm = false, wait = null, liveDanger = false, fail = false, diy = false, home = false } = {}) {
+async function open({ endsIn = 20, ack = true, intro = false, storm = false, wait = null, liveDanger = false, fail = false, diy = false, home = false, site = base } = {}) {
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: +(process.env.DSF ?? 1), hasTouch: true, isMobile: true })).newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
@@ -39,7 +41,7 @@ async function open({ endsIn = 20, ack = true, intro = false, storm = false, wai
     for (const v of q.get('hourly').split(',')) for (const [k, m] of (models ?? ['']).entries()) hourly[models ? `${v}_${m}` : v] = time.map((_, i) => (m.startsWith('ncep') && i > 70 ? null : value[v] * (1 + k * 0.3)));
     r.fulfill({ headers: cors, json: n > 1 ? lats.map((la, i) => ({ elevation: 400, hourly: storm ? { ...hourly, ...sky(la, lons[i]) } : hourly })) : { elevation: 400, hourly } });
   });
-  await page.goto(base + '?test');
+  await page.goto(site + '?test');
   if (wait) await page.waitForFunction(wait); // the first intro card, before its button unlocks
   await page.waitForSelector('#hour:not([disabled])');
   if (!home) await page.evaluate(() => { const e = document.querySelector('#region'); e.value = 'turnagain'; e.dispatchEvent(new Event('change')); }); // most checks start at the pass
@@ -89,7 +91,7 @@ const scenarios = {
     await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await p.waitForFunction(() => /^My Tincan: weather looks supportive .* no official rating/.test(document.querySelector('#saved-note').textContent), null, { timeout: 20000 });
     await settle(p); await shot(p, 'saved-note'); await p.click('#saved-note'); await done(); await p.click('.saved .pair button:first-child');
     await p.waitForFunction(() => /ft up/.test(document.querySelector('#r-title').textContent), null, { timeout: 30000 }); assert.equal(await p.textContent('#r-title'), title); assert.equal(await p.isHidden('#saved-note'), true);
-    await p.click('#clear'); assert.equal(await p.isVisible('#saved-note'), true);
+    await p.click('#clear'); assert.equal(await p.isVisible('#saved-note'), true); assert.equal(await p.isHidden('#save'), true, 'nothing to save after Clear');
     await p.evaluate(() => window.__map.jumpTo({ center: [-149.2549, 61.7824], zoom: 13 })); await settle(p);
     const k = await p.evaluate(() => window.__map.project([-149.2549, 61.7824])); await p.touchscreen.tap(k.x, k.y); await p.waitForTimeout(400);
     assert.equal(await p.textContent('#save'), 'Save this place'); await p.click('#save'); await p.waitForFunction(() => document.querySelectorAll('.saved').length === 2);
@@ -97,6 +99,41 @@ const scenarios = {
     const drop = '.saved .pair button:last-child'; await p.click(drop); assert.equal(await p.locator('.saved').count(), 2, 'one tap does not remove'); await p.click(drop); await p.waitForFunction(() => document.querySelectorAll('.saved').length === 1);
     await p.click('#s-close'); await p.click('#clear');
     await p.route('https://api.open-meteo.com/**', (r) => r.abort()); await p.evaluate(() => caches.delete('feeds-v1')); await p.reload(); await p.waitForFunction(() => /could not be checked/.test(document.querySelector('#saved-note').textContent), null, { timeout: 30000 });
+    return p;
+  },
+  async nosignal() { // save an area, turn the network and the web server off, and open the app again
+    const types = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', webp: 'image/webp' };
+    const server = createServer(async (q, a) => { const f = decodeURIComponent(new URL(q.url, 'http://x').pathname).replace(/\/$/, '/index.html');
+      try { const b = await readFile(new URL(`..${f}`, import.meta.url)); a.writeHead(200, { 'content-type': types[f.split('.').pop()] ?? 'text/plain' }); a.end(b); } catch { a.writeHead(404); a.end(); } });
+    await new Promise((ok) => server.listen(0, ok));
+    const site = `http://localhost:${server.address().port}/`, p = await open({ site }), ctx = p.context(), text = (q) => p.textContent(q);
+    const from = [-149.1988, 60.7957], to = [-149.1424, 60.782];
+    try {
+      assert.equal(await p.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length)), 0, 'nothing installed until an area is saved');
+      const online = (await route(p, 'online', from, to)).txt; await p.click('#clear');
+      await p.click('#b-offline'); await p.waitForSelector('#off-save'); const t0 = Date.now(); await p.click('#off-save');
+      await p.waitForFunction(() => /Map saved/.test(document.querySelector('#s-body').textContent), null, { timeout: 150000 }); await shot(p, 'offline-maps');
+      const real = await p.evaluate(async () => { const o = {}; for (const n of ['maps-v1', 'shell-v1', 'feeds-v1']) { let b = 0, k = 0; const c = await caches.open(n); for (const q of await c.keys()) { b += (await (await c.match(q)).blob()).size; k++; } o[n] = [k, +(b / 1e6).toFixed(1)]; } return o; });
+      console.log('saved in', ((Date.now() - t0) / 1000).toFixed(0), 's; files, MB:', JSON.stringify(real), (await text('.saved.area')).trim()); assert.equal(+/· (\d+) MB/.exec(await text('.saved.area'))[1], Math.round(real['maps-v1'][1]), 'the size shown is the size kept'); await p.click('#s-close');
+
+      await ctx.setOffline(true); server.closeAllConnections(); await new Promise((ok) => server.close(ok));
+      await p.unroute('https://api.avalanche.org/**'); await p.unroute('https://api.open-meteo.com/**');
+      await p.evaluate(async () => { const c = await caches.open('feeds-v1'); for (const q of await c.keys()) { const r = await c.match(q), h = new Headers(r.headers); h.set('x-at', String(Date.now() - 3 * 36e5)); await c.put(q, new Response(await r.blob(), { headers: h })); } }); // as if saved three hours ago
+      await p.goto(site + '?test'); await p.waitForSelector('#hour:not([disabled])', { timeout: 40000 });
+      assert.equal(await p.evaluate(() => fetch('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/9/40/40.png').then(() => 'online', () => 'off')), 'off', 'the network really is off');
+      await p.evaluate(() => { const e = document.querySelector('#region'); e.value = 'turnagain'; e.dispatchEvent(new Event('change')); }); await settle(p);
+      await p.waitForFunction(() => /High/.test(document.querySelector('#danger').textContent), null, { timeout: 20000 });
+      assert.match(await text('#danger'), /saved/i, 'the danger rating says it is a saved copy'); assert.match(await text('#wx'), /forecast saved/); assert.doesNotMatch(await text('#wx'), /SAMPLE/);
+      const off = (await route(p, 'no signal', from, to)).txt; await shot(p, 'nosignal'); assert.equal(off, online, 'the same line as online');
+      await p.click('#b-check'); await p.waitForTimeout(1500); assert.match(await sheet(p), /Saved copy from/); await shot(p, 'nosignal-check'); await p.click('#s-close');
+      await p.click('#clear'); await p.click('#danger'); await p.waitForTimeout(800); assert.match(await sheet(p), /Saved copy from/); await p.click('#s-close');
+      await p.evaluate(() => window.__map.jumpTo({ center: [-149.17, 60.785], zoom: 14.5 })); await settle(p); await shot(p, 'nosignal-close');
+      const [k14] = await p.evaluate(async () => { const r = await fetch('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/1404/4709.png').catch(() => null); return [r?.ok ?? null]; }); console.log('zoom 14 stand-in outside saved ground:', k14);
+      const edge = await p.evaluate(() => { window.__map.jumpTo({ center: [-149.17, 60.785], zoom: 10.2 }); return JSON.parse(localStorage.getItem('offline-v1'))[0].box; }); await settle(p); await shot(p, 'nosignal-edge'); assert.equal(edge.length, 4);
+      const drop = '.saved.area .pair button:last-child'; await p.click('#b-offline'); await p.waitForSelector(drop); await p.click(drop); await p.click(drop); await p.waitForFunction(() => !document.querySelector('.saved.area'));
+      assert.deepEqual(await p.evaluate(async () => [await caches.has('maps-v1'), await caches.has('shell-v1'), (await navigator.serviceWorker.getRegistrations()).length]), [false, false, 0], 'removing the last area clears everything');
+    } finally { server.closeAllConnections(); server.close(); }
+    p.errors.length = 0; // files outside the saved area fail to load, as expected
     return p;
   },
   async middle() { // a middle point sends the line up Lost Couloir, can be dragged, cancelled and removed
@@ -410,7 +447,8 @@ const scenarios = {
     mode = 'off'; await p.reload(); await ready(); await p.waitForFunction(() => /could not update/.test(document.querySelector('#zone-when').textContent), null, { timeout: 30000 });
     await p.selectOption('#region', 'turnagain'); await p.waitForFunction(() => / · saved /.test(document.querySelector('#danger').textContent)); await p.click('#danger');
     assert.match(await sheet(p), /Saved copy/); await shot(p, 'reopen-off'); await p.click('#s-close');
-    await p.evaluate(async () => { const c = await caches.open('feeds-v1'), u = new URL('saved/zones', location.href).href, j = await (await c.match(u)).json(); for (const f of j.features) Object.assign(f.properties, { danger_level: 4, end_date: '2026-12-01T00:00:00' }); await c.put(u, new Response(JSON.stringify(j), { headers: { 'x-at': String(Date.now() - 9e8) } })); });
+    await p.evaluate(async () => { const c = await caches.open('feeds-v1'), u = new URL('saved/zones', location.href).href, j = await (await c.match(u)).json(); for (const f of j.features) Object.assign(f.properties, { danger_level: 4, end_date: '2026-12-01T00:00:00' }); await c.put(u, new Response(JSON.stringify(j), { headers: { 'x-at': String(Date.now() - 9e8) } }));
+      for (const q of await c.keys()) if (/product-/.test(q.url)) { const f = await (await c.match(q)).json(); if (f) await c.put(q, new Response(JSON.stringify({ ...f, expires_time: '2026-12-01T00:00:00Z' }), { headers: { 'x-at': String(Date.now() - 9e8) } })); } });
     await p.reload(); await ready(); await settle(p); assert.ok(Object.values(await levels()).every((n) => n === 0), 'expired is gray');
     return p;
   },

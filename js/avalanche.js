@@ -144,9 +144,15 @@ export function loadProduct(center, zoneId, now = Date.now()) {
   if (!products.has(zoneId)) {
     const ymd = (t) => new Date(t).toISOString().slice(0, 10);
     products.set(zoneId, getJson(`${API}/products?avalanche_center_id=${center}&date_start=${ymd(now - 7 * DAY)}&date_end=${ymd(now + DAY)}`).then(async (list) => {
-      const p = pickProduct(list, zoneId);
-      return p ? readProduct(await getJson(`${API}/product/${p.id}`)) : null;
-    }).catch((e) => { products.delete(zoneId); throw e; }));
+      const p = pickProduct(list, zoneId), full = p ? await getJson(`${API}/product/${p.id}`) : null;
+      keep(`product-${zoneId}`, full);
+      return full && readProduct(full);
+    }).catch(async (e) => {
+      products.delete(zoneId);
+      const old = await saved(`product-${zoneId}`);
+      if (!old?.json) throw e;
+      return { ...readProduct(old.json), savedAt: old.at }; // its own expiry still decides whether it counts
+    }));
   }
   return products.get(zoneId);
 }

@@ -9,9 +9,11 @@ import * as Plan from './plan.js';
 import * as Sheets from './sheets.js';
 import './safety.js';
 import { $, el } from './dom.js';
+import * as Store from './store.js';
 import { ALL_VIEW, AREA, ASSUMED_BANDS, BANDS_FT, DETAIL, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, cellsIn, detailed, inArea, middle, regionAt } from './regions.js';
 import * as Diy from './diy.js';
 import * as Saved from './saved.js';
+import * as Offline from './offline.js';
 import { offerIntro } from './intro.js';
 import { WIND, addSymbols, buildStyle, fillLegend, tint } from './style.js';
 
@@ -122,7 +124,7 @@ async function loadDanger() {
   if (job === zoneJob) { showDanger(); showFlags(); }
   if ($('sheet').open && sheetFor === mine) Sheets.dangerSheet(mine); // opened before the forecast arrived
 }
-const savedText = (t) => new Date(t).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const savedText = (t) => new Date(t).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', ...(Date.now() - t > 72e6 && { month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit' }); // with the date once it is not today’s
 function showDanger() {
   const { zone: z, sample, product } = danger, pill = $('danger'), [icon, text] = pill.children;
   const { loading } = danger;
@@ -139,7 +141,8 @@ function showDanger() {
     if (z.fromText) { status += ' (from text)'; full += ', read from the written summary'; }
     if (z.warning && !sample) { status += ' · Avalanche warning'; full += ', avalanche warning'; }
   }
-  if (z && danger.savedAt) { status += ` · saved ${savedText(danger.savedAt)}`; full += `, saved ${savedText(danger.savedAt)}, no connection to the forecast service`; }
+  const old = danger.savedAt ?? product?.savedAt;
+  if (z && old) { status += ` · saved ${savedText(old)}`; full += `, saved ${savedText(old)}, no connection to the forecast service`; }
   text.textContent = status;
   pill.setAttribute('aria-label', full);
   pill.classList.toggle('diy', !!danger.diy);
@@ -168,7 +171,7 @@ function showAhead() {
 function readout() {
   const g = grid, i = +$('hour').value;
   if (!g) return;
-  $('when').textContent = new Date(g.times[i]).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' });
+  $('when').textContent = new Date(g.times[i]).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric' }) + (g.savedAt ? ` · forecast saved ${savedText(g.savedAt)}` : '');
   const w = atCenter(), text = w && { cloud: `${Wx.skyWord(w.cloud)} · ${Math.round(w.cloud)}% cloud`, snow: `${w.snowNext < 1 ? w.snowNext.toFixed(1) : Math.round(w.snowNext)} in snow, next ${ahead()} h`, wind: `${Wx.compass(w.dir)} ${Math.round(w.wind)}, gusts ${Math.round(w.gust)} mph` }[kind ?? 'cloud'];
   $('wx-now').textContent = regional() ? (sky?.sample || g.sample ? 'SAMPLE weather, not real' : 'Forecast here ›') : w ? `${g.sample || sky?.sample ? 'SAMPLE · ' : ''}${text} ›` : 'Forecast here ›';
 }
@@ -409,11 +412,11 @@ $('r-text').textContent = START_TEXT;
 async function attach(r) {
   r.zones = [];
   r.diy = [];
-  const jobs = [Av.loadZones().then(async ({ fc, sample }) => {
+  const jobs = [Av.loadZones().then(async ({ fc, sample, savedAt }) => {
     const seen = new Map();
     for (const s of r.samples) {
       const f = Av.zoneOn(fc, [s.lon, s.lat], regionAt(s.lon, s.lat)?.zone);
-      if (f && !seen.has(f)) { seen.set(f, r.zones.length); const id = +f.id; r.zones.push({ zone: Av.readZone(f), bands: BANDS_FT[id] ?? BANDS_FT[2815], assumed: ASSUMED_BANDS.has(id) || !BANDS_FT[id], sample }); }
+      if (f && !seen.has(f)) { seen.set(f, r.zones.length); const id = +f.id; r.zones.push({ zone: Av.readZone(f), bands: BANDS_FT[id] ?? BANDS_FT[2815], assumed: ASSUMED_BANDS.has(id) || !BANDS_FT[id], sample, savedAt }); }
       s.zone = f ? seen.get(f) : -1;
       const own = f || sample ? undefined : Diy.diyAt(s.lon, s.lat);
       if (own && !r.diy.some((d) => d.area === own)) r.diy.push({ area: own });
@@ -448,7 +451,7 @@ $('b-time').onclick = () => route && Sheets.timelineSheet({ route, time: picked(
 
 /** The middle point: the line goes through it. The button adds it with the next tap, or takes it away. */
 function showVia() {
-  $('save').hidden = pins.length !== 1 && !route;
+  $('save').hidden = pins.length !== 1 && !(pins.length === 2 && route);
   $('save').textContent = pins.length === 1 ? 'Save this place' : 'Save line';
   $('via').hidden = pins.length < 2;
   $('via').textContent = viaPin ? 'Remove middle point' : adding ? 'Cancel' : 'Add middle point';
@@ -521,12 +524,42 @@ async function showSaved(item) {
   item.ends.forEach(placePin);
 }
 
+// ---- offline areas ----
+const showKept = () => { if (map.getSource('kept')) map.getSource('kept').setData(navigator.onLine ? empty : { type: 'FeatureCollection', features: Offline.list().filter((a) => a.done).map(({ box: [w, s, e, n] }) => feature({}, 'LineString', [[w, s], [e, s], [e, n], [w, n], [w, s]])) }); };
+loaded.then(showKept);
+for (const k of ['online', 'offline']) addEventListener(k, showKept);
+/** Reads the full forecast of every official zone in the square, so that it is on the phone too. Resolves to the number that failed. */
+async function readForecasts([w, s, e, n]) {
+  const { fc, sample } = await Av.loadZones(), at = [w, (w + e) / 2, e].flatMap((x) => [s, (s + n) / 2, n].map((y) => [x, y]));
+  if (sample) return 1;
+  const zones = new Set(at.map((p) => Av.zoneOn(fc, p, regionAt(...p)?.zone)).filter(Boolean)), got = await Promise.allSettled([...zones].map((f) => Av.loadProduct(f.properties.center_id, +f.id)));
+  return got.filter((g) => g.reason || g.value?.savedAt).length;
+}
+async function offlineSheet(note = '') {
+  const token = sheetFor = { offline: true }, areas = Offline.list(), [zones, wx] = await Promise.all([Store.saved('zones'), Store.saved('wx5')]);
+  if (sheetFor !== token) return;
+  Sheets.offlineSheet({ areas, note, danger: zones?.at, weather: wx?.at, possible: Offline.possible(), far: regional(), busy: Offline.saving(), on: {
+    save: (area, status) => {
+      const [lon, lat] = center(), want = area ?? { ...Offline.areaAround([lon, lat]), name: regionAt(lon, lat)?.name ?? Diy.diyAt(lon, lat)?.name ?? `Around ${lat.toFixed(2)}, ${lon.toFixed(2)}` };
+      const tell = (f) => { const t = `Saving… ${Math.floor(f * 100)}%`; status.textContent = `${t} Keep the app open.`; $('b-offline').textContent = f < 1 ? t : 'Offline'; };
+      tell(0);
+      Offline.save(want, tell).then(async () => { const bad = await readForecasts(want.box).catch(() => 1); return bad ? 'Saved. The avalanche forecast could not be read just now: open the app again with signal before you go.' : ''; }, (e) => { console.warn('Offline:', e); return e.name === 'QuotaExceededError' ? 'This phone has no room left for it. Remove an area or free some space.' : 'It did not finish. What came in is kept: tap Finish when the signal is better.'; })
+        .then((t) => { $('b-offline').textContent = 'Offline'; if (sheetFor === token) offlineSheet(t); });
+    },
+    show: ({ box: [w, s, e, n] }) => { $('sheet').close(); map.fitBounds([[w, s], [e, n]], { duration: 0, padding: 10 }); if (regional()) map.setZoom(REGIONAL + 0.1); },
+    remove: async (a) => { await Offline.remove(a.id); offlineSheet(); }
+  } });
+}
+$('b-offline').onclick = () => offlineSheet();
+loaded.then(() => setTimeout(() => Offline.refresh().catch((e) => console.warn('Offline copy of the app:', e)), 8000)); // after the map and the feeds
+
 async function computeRoute() {
   const id = ++job, z = T.BASE_Z;
   adding = false;
   showVia();
   setRoute(null);
   route = null;
+  showVia();
   showFlags();
   const [a, b, v] = [...pins, ...(viaPin ? [viaPin] : [])].map((p) => { const { lng, lat } = p.getLngLat(); return [T.lonToX(lng, z), T.latToY(lat, z)]; });
   const cell = T.metresPerPixel((a[1] + b[1]) / 2, z);
@@ -543,7 +576,9 @@ async function computeRoute() {
     const w = Math.ceil(hi[0] + pad) - x0, h = Math.ceil(hi[1] + pad) - y0;
     const W = T.xToLon(x0, z), E = T.xToLon(x0 + w, z), N = T.yToLat(y0, z), S = T.yToLat(y0 + h, z);
     const near = cellsIn([W, S, E, N]);
-    const [heights, trees, ...parts] = await Promise.all([T.heightWindow(x0 - 1, y0 - 1, w + 2, h + 2), Land.treesFor(near, x0, y0, w, h), ...near.map(Land.groundOf)]);
+    const gaps = [...pins, ...(viaPin ? [viaPin] : [])].every((p) => { const { lng, lat } = p.getLngLat(); return Offline.covers([lng, lat]); }) ? {} : undefined;
+    const [heights, trees, ...parts] = await Promise.all([T.heightWindow(x0 - 1, y0 - 1, w + 2, h + 2, gaps), Land.treesFor(near, x0, y0, w, h, gaps),
+      ...near.map((c) => Land.groundOf(c).catch((e) => { if (!gaps) throw e; gaps.n = (gaps.n ?? 0) + 1; return { roads: [], water: [], places: [] }; }))]);
     const roads = { features: parts.flatMap((p) => p.roads) }, water = { features: parts.flatMap((p) => p.water) };
     if (id !== job) return;
     const r = await inWorker({ id, heights, w, h, cell, step: w * h > 700000 ? 2 : 1, start: [a[0] - x0, a[1] - y0], via: v && [v[0] - x0, v[1] - y0], end: [b[0] - x0, b[1] - y0],
@@ -560,7 +595,7 @@ async function computeRoute() {
     const over = r.samples.filter((p) => p.above).length * r.spacing, out = r.samples.filter((p) => p.bare).length;
     const s = r.stats, mi = (m) => (m / 1609.344).toFixed(1), ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
     say(`${mi(s.distance)} mi · ${ft(s.gain).toLocaleString()} ft up · about ${Math.floor(min / 60)} h ${min % 60} min`,
-      `${out === r.samples.length ? 'No trail or tree data this far out.' : `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.${out ? ' Part of the line has no trail or tree data.' : ''}`} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.`,
+      `${out === r.samples.length ? 'No trail or tree data this far out.' : `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.${out ? ' Part of the line has no trail or tree data.' : ''}`} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.${gaps?.n ? ' No signal: only the saved area was searched.' : ''}`,
       [over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`, s.over35 >= 60 && `${ft(s.over35).toLocaleString()} ft of it is 35° or steeper: expect a boot pack in avalanche terrain`].filter(Boolean).join('. '));
   } catch (e) {
     console.warn(e);

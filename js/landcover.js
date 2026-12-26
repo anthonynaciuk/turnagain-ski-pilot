@@ -25,9 +25,9 @@ export const overview = async () => (await get('data/ground/overview.json')).jso
 const treeImage = keep(9, async (k) => createImageBitmap(await (await get(`data/trees/${k}.webp`)).blob(), { colorSpaceConversion: 'none' }));
 
 /** Tree cover 0..255 for a window of global zoom-13 pixels. Zero outside the test area. */
-export async function treesFor(cells, x0, y0, w, h) {
+export async function treesFor(cells, x0, y0, w, h, gaps) {
   const ctx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
-  for (const c of cells) ctx.drawImage(await treeImage(c), c[0] * SIZE - x0, c[1] * SIZE - y0);
+  for (const c of cells) try { ctx.drawImage(await treeImage(c), c[0] * SIZE - x0, c[1] * SIZE - y0); } catch (e) { if (!gaps) throw e; gaps.n = (gaps.n ?? 0) + 1; }
   const px = ctx.getImageData(0, 0, w, h).data, out = new Uint8Array(w * h);
   for (let i = 0; i < out.length; i++) out[i] = px[i * 4];
   return out;

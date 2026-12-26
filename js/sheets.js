@@ -54,13 +54,15 @@ export function dangerRose({ zone, product, sample }, size, north = false) {
   }, north);
 }
 
+const oldCopy = (t, what = 'forecast') => el('div.box.warn', el('strong', `Saved copy from ${dayTime(t)}`), `The ${what} service could not be reached. A newer forecast may be out.`);
 const observations = (region) => region && el('p', link(region.obs, 'Recent observations'), el('span.mute', ' on the center’s own site. They are not in the public feed.'));
 
 export function dangerSheet({ zone, sample, savedAt, product, failed, loading, region, now = Date.now() }) {
   if (sample) return openSheet(zone.name, el('div.box.bad', el('strong', 'Made-up sample'), 'avalanche.org could not be reached. Do not use this rating.'), link(region?.obs ?? Av.CENTER_URL, 'Open the avalanche center'));
   const bands = BANDS_FT[zone.id], names = bands ? bandNames(bands) : ['Below treeline', 'Treeline', 'Alpine'];
   const body = [];
-  if (savedAt) body.push(el('div.box.warn', el('strong', `Saved copy from ${dayTime(savedAt)}`), 'The forecast service could not be reached. A newer forecast may be out.'));
+  const old = savedAt ?? product?.savedAt;
+  if (old) body.push(oldCopy(old));
   if (failed) body.push(el('div.box.warn', 'The full forecast could not be loaded. Use the link below.'));
   else if (loading) body.push(el('p.mute', 'Loading the forecast…'));
   else if (!product) body.push(el('div.box.warn', el('strong', 'No forecast in the last 7 days'), 'No rating does not mean low danger.'));
@@ -181,8 +183,9 @@ export function lineZones(route, time) {
   });
 }
 
-function zoneDanger({ zone, bands, assumed, product, failed, sample, on, enter, leave, ratings, problems }, { samples, spacing }, many) {
-  const out = [];
+function zoneDanger({ zone, bands, assumed, product, failed, sample, savedAt, on, enter, leave, ratings, problems }, { samples, spacing }, many) {
+  const out = [], old = savedAt ?? product?.savedAt;
+  if (old) out.push(oldCopy(old));
   if (many) out.push(el('p.zone', el('strong', zone.name), el('span.mute', ` · ${mi(Plan.lengthWhere(samples, spacing, on))}, from ${clock(enter)}`)));
   if (ratings?.some(Boolean)) {
     const here = (b) => (s) => on(s) && Av.bandOf(s.elev * FT, bands) === b, used = [2, 1, 0].filter((b) => samples.some(here(b)));
@@ -227,6 +230,8 @@ export function lineSheet({ route, time }) {
   if (!grids.near && !grids.far) body.push(el('p.mute', 'No weather loaded for this area.'));
   else {
     if (grids.near?.sample || grids.far?.sample) body.push(el('div.box.bad', el('strong', 'Made-up sample weather'), 'Open-Meteo could not be reached.'));
+    const oldest = Math.min(...[grids.near, grids.far].map((g) => g?.savedAt ?? Infinity));
+    if (oldest < Infinity) body.push(oldCopy(oldest, 'weather'));
     const rows = marks.map(({ name, i }) => {
       const w = wx(i);
       if (!w) return el('tr', el('td', name), el('td', { colSpan: 4 }, w === null ? 'Beyond the forecast' : 'Not loaded'));
@@ -244,6 +249,24 @@ export function lineSheet({ route, time }) {
       el('p.mute', 'Model weather for the wider area. Ridges are usually windier than this.'));
   }
   openSheet('Line check', body);
+}
+
+// ---- offline areas ----
+export function offlineSheet({ areas, note, danger, weather, possible, far, busy, on }) {
+  if (!possible) return openSheet('Offline maps', el('div.box.warn', 'This browser cannot keep maps. Private tabs and some built-in browsers block it.'));
+  const status = el('p', { id: 'off-status', role: 'status' }, busy ? 'Saving… Keep the app open.' : note), big = (b) => `${Math.round(b / 1e6)} MB`;
+  const start = (area) => { for (const b of document.querySelectorAll('.off-go')) b.disabled = true; on.save(area, status); };
+  const body = [el('p', 'Save the ground around the middle of the map before you lose signal: a square about 18 miles across, 30 to 40 MB. Use Wi-Fi if you can. Then the map, slope angles and route finder work there without a connection.'),
+    el('button.main.wide.off-go', { type: 'button', id: 'off-save', disabled: far || busy, onclick: () => start() }, far ? 'Zoom in to an area first' : 'Save the area on the map'), status];
+  if (areas.length) body.push(el('h3', 'On this phone'));
+  for (const a of areas) {
+    const drop = el('button', { type: 'button', onclick: () => { if (drop.dataset.sure) on.remove(a); else { drop.dataset.sure = '1'; drop.textContent = 'Tap again to remove'; } } }, 'Remove');
+    body.push(el('section.saved.area', el('strong', a.name), el('span.mute', a.done ? `Map saved ${dayTime(a.at)} · ${big(a.bytes)}` : busy ? 'Saving now' : 'Not finished: it will not work without signal yet'),
+      el('div.pair', a.done || busy ? el('button', { type: 'button', onclick: () => on.show(a) }, 'Show on map') : el('button.off-go', { type: 'button', onclick: () => start(a) }, 'Finish'), drop)));
+  }
+  if (areas.length) body.push(el('h3', 'Forecasts on this phone'), el('p', `Avalanche danger read ${dayTime(danger)}. Weather read ${dayTime(weather)}.`), el('p.mute', 'These update each time you open the app with signal, so open it just before you go. Without signal the app marks them with the time they were saved, and an expired danger rating turns gray.'));
+  body.push(el('p.mute', 'A phone low on space can clear saved maps, and an iPhone may clear them after about a week without a visit. Check here before a trip. Close up, saved contours are a little smoother than online.'));
+  openSheet('Offline maps', body);
 }
 
 // ---- trip timeline ----

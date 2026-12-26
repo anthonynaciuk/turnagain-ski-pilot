@@ -115,8 +115,9 @@ const heightCache = lru(200, async (x, y) => {
 });
 const heights = (x, y) => heightCache(`${x}/${y}`, x, y);
 
-/** Heights for a rectangle of global z13 pixels. */
-export async function heightWindow(x0, y0, w, h) {
+/** Heights for a rectangle of global z13 pixels. With `gaps`, ground that cannot be loaded reads as sea level, which the
+ *  router never crosses: for a line inside a saved area, whose search reaches past its edge. */
+export async function heightWindow(x0, y0, w, h, gaps) {
   const out = new Float32Array(w * h);
   const jobs = [];
   for (let ty = Math.floor(y0 / TILE); ty <= Math.floor((y0 + h - 1) / TILE); ty++) {
@@ -128,7 +129,7 @@ export async function heightWindow(x0, y0, w, h) {
           const s = (y - ty * TILE) * TILE - tx * TILE;
           out.set(t.subarray(s + L, s + Rr), (y - y0) * w + L - x0);
         }
-      }));
+      }).catch((e) => { if (!gaps) throw e; gaps.n = (gaps.n ?? 0) + 1; }));
     }
   }
   await Promise.all(jobs);

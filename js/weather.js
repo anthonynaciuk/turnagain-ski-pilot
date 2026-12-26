@@ -1,7 +1,7 @@
 // Weather from Open-Meteo: an hourly grid over the test area for the map layers and the line check, a coarse
 // cloud grid for everything around it, and a several-model forecast for one point.
 import { latToY, yToLat } from './terrain.js';
-import { cached } from './store.js';
+import { cached, saved as copyOf } from './store.js';
 
 export const TZ = 'America/Anchorage';
 const API = 'https://api.open-meteo.com/v1/forecast', PAST = 24, LAPSE = 0.0117; // °F per metre
@@ -90,10 +90,20 @@ const saved = async (key, url, parse) => parse(await cached(key, url, 60, 180));
 
 export const loadGrid = (bounds) => load('wx5', areaGrid(bounds));
 export const loadSky = (bounds, places) => load(`sky-v4-${places.length}`, skyGrid(bounds, places));
+const OLD = 4 * 864e5; // the longest a saved forecast is shown, always with its date
+/** Starts the slider at today's midnight, also when the forecast was read on an earlier day. Null when too little of it is left. */
+export function fromToday(grid, now = Date.now()) {
+  const first = grid.times.findIndex((t) => t >= alaskaMidnight(now));
+  return first < 0 || grid.times.at(-1) <= now ? null : { ...grid, first };
+}
 async function load(key, geo) {
   try {
-    return { ...(await saved(key, gridUrl(geo), (j) => parseGrid(j, geo))), sample: false };
+    const g = fromToday(parseGrid(await cached(key, gridUrl(geo), 60), geo));
+    if (!g) throw new Error('Old forecast');
+    return { ...g, sample: false };
   } catch (e) {
+    const old = await copyOf(key);
+    if (old && Date.now() - old.at < OLD) try { const g = fromToday(parseGrid(old.json, geo)); if (g) { console.warn('Weather: using the saved copy.', e); return { ...g, sample: false, savedAt: old.at }; } } catch { /* damaged */ }
     console.warn('Weather: using sample data.', e);
     return { ...parseGrid(sampleGrid(geo), geo), sample: true };
   }

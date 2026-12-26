@@ -6,6 +6,7 @@ import * as Plan from './plan.js';
 import * as Diy from './diy.js';
 import { inArea, regionAt } from './regions.js';
 import { el, openSheet } from './dom.js';
+const when = (t) => new Date(t).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 export const LIMITS = { snow: 8, wind: 30, clear: true, temp: 32, danger: 2 };
 const HOUR = Plan.HOUR, DAY = 24 * HOUR, over = (x, max) => x > max + 0.05; // no failing on rounding
@@ -77,11 +78,11 @@ export function checkLine(item, { grid, zones = [], diy = [], bare = false }, li
 const dayName = (d) => (d.day === 0 ? 'today' : d.day === 1 ? 'tomorrow' : new Date(d.time).toLocaleDateString('en-US', { timeZone: Wx.TZ, weekday: 'long' }));
 /** One line for the panel: the nearest day that fits, over all saved lines. */
 export function headline(results) {
-  const n = results.length, good = results.flatMap(({ item, days }) => days.filter((d) => d.state === 'yes' || d.state === 'weather').slice(0, 1).map((d) => ({ item, d }))).sort((a, b) => a.d.day - b.d.day);
+  const n = results.length, old = results.some((r) => r.old) ? ' (saved data, may be out of date)' : '', good = results.flatMap(({ item, days }) => days.filter((d) => d.state === 'yes' || d.state === 'weather').slice(0, 1).map((d) => ({ item, d }))).sort((a, b) => a.d.day - b.d.day);
   if (!results.some((r) => r.days.length)) return `Saved lines (${n}): could not be checked`;
-  if (!good.length) return `Saved lines (${n}): no day ahead is within your limits`;
+  if (!good.length) return `Saved lines (${n}): no day ahead is within your limits${old}`;
   const { item, d } = good[0], more = good.length - 1;
-  return `${item.name}: ${d.state === 'yes' ? 'conditions look' : 'weather looks'} supportive ${dayName(d)}${d.state === 'yes' ? '' : ', no official rating for it'}${more ? `. ${more} more` : ''}`;
+  return `${item.name}: ${d.state === 'yes' ? 'conditions look' : 'weather looks'} supportive ${dayName(d)}${d.state === 'yes' ? '' : ', no official rating for it'}${more ? `. ${more} more` : ''}${old}`;
 }
 
 // ---- kept on this phone ----
@@ -112,7 +113,8 @@ export async function checkAll(load, items = list()) {
       return { zone: Av.withText(zone, product), product };
     }));
     const diy = await Promise.all((Diy.isOn() ? c.diy : []).map(async (area) => ({ area, est: await Diy.loadArea(area.id) })));
-    return { item, days: checkLine(item, { grid, zones, diy, bare: c.bare || (!Diy.isOn() && c.diy.length > 0) }, set), problem: z.sample ? 'The avalanche forecast service could not be reached, so this is weather only.' : '' };
+    const old = Math.min(...[grid.savedAt, z.savedAt, ...zones.map((q) => q.product?.savedAt)].filter(Boolean));
+    return { item, old: old < Infinity ? old : null, days: checkLine(item, { grid, zones, diy, bare: c.bare || (!Diy.isOn() && c.diy.length > 0) }, set), problem: z.sample ? 'The avalanche forecast service could not be reached, so this is weather only.' : '' };
   }));
 }
 
@@ -136,7 +138,7 @@ export function savedSheet(results, on) {
     const name = el('input', { value: item.name, maxLength: 60, onchange: () => { change(item.id, (x) => [{ ...x, name: name.value.trim() || x.name }]); on.changed(); } });
     name.setAttribute('aria-label', 'Name');
     const drop = el('button', { type: 'button', onclick: () => { if (drop.dataset.sure) { change(item.id, () => []); on.changed(); } else { drop.dataset.sure = '1'; drop.textContent = 'Tap again to remove'; } } }, 'Remove');
-    body.push(el('section.saved', name, r ? [r.problem && el('div.box.warn', r.problem), ...r.days.map(dayRow)] : el('p.mute', 'Checking…'),
+    body.push(el('section.saved', name, r ? [r.problem && el('div.box.warn', r.problem), r.old && el('div.box.warn', el('strong', `Checked with data saved ${when(r.old)}`), 'No connection to at least one forecast service. A newer forecast may differ.'), ...r.days.map(dayRow)] : el('p.mute', 'Checking…'),
       el('div.pair', el('button', { type: 'button', onclick: () => on.open(item) }, 'Show on map'), drop)));
   }
   const pick = (key, label, options) => {

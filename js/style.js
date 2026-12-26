@@ -61,6 +61,7 @@ export function buildStyle({ wetCanvas, bounds, demUrl, contourUrl, wxCanvas, wx
       water: { type: 'geojson', data: empty, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Overture Maps' },
       roads: { type: 'geojson', data: empty },
       places: { type: 'geojson', data: empty, attribution: 'Names: USGS. Trees: Meta/WRI' },
+      kept: { type: 'geojson', data: empty },
       route: { type: 'geojson', data: empty }
     },
     layers: [
@@ -112,6 +113,7 @@ export function buildStyle({ wetCanvas, bounds, demUrl, contourUrl, wxCanvas, wx
       { id: 'highway', type: 'line', source: 'roads', minzoom: DETAIL, filter: kind('highway'), layout: round, paint: { 'line-color': '#fff', 'line-width': zoom(11, 1.8, 15, 4.5) } },
       { id: 'flag-problem', type: 'line', source: 'flags', filter: kind('problem'), layout: round, paint: { 'line-color': '#f7941e', 'line-width': 19, 'line-opacity': 0.75 } },
       { id: 'flag-above', type: 'line', source: 'flags', filter: kind('above'), layout: { 'line-join': 'round' }, paint: { 'line-color': '#ffd166', 'line-width': 14, 'line-dasharray': [0.35, 0.35] } },
+      { id: 'kept', type: 'line', source: 'kept', paint: { 'line-color': '#7cc4ff', 'line-width': 1.5, 'line-dasharray': [4, 3] } },
       { id: 'route-case', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#0b1016', 'line-width': 9 } },
       { id: 'route-edge', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#fff', 'line-width': 6.5 } },
       { id: 'route', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#ff1f14', 'line-width': 4.5 } },
