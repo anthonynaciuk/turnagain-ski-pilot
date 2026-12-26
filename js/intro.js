@@ -1,5 +1,5 @@
 // First-use walkthrough: a spotlight and an arrow on the real app. Some steps are read, others move on only once
-// the person has tapped the thing being shown. Runs once, after the safety notes. "How to use" plays it again.
+// the person has tapped the thing being shown. Runs once, after the safety notes. "Help" plays it again.
 import { $, el } from './dom.js';
 import { isOn } from './diy.js';
 import { REGIONS, middle } from './regions.js';
@@ -44,7 +44,7 @@ function start({ map, regional, hasRoute }, again) {
     { title: 'Set your end point', tap: 'Tap inside the circle', text: 'This is the top of Tincan. The track takes a few seconds to appear.', at: spot(TO), done: () => pins() > 1 && (hasRoute() || /^(No track|Could not|Points are)/.test($('r-title').textContent)) },
     { title: 'Read the result', text: 'The red line prefers trails and low-angle ground. It’s a suggestion: it knows nothing about today’s snow. Warnings show here in red.', at: box('route', 'r-warn') },
     { title: 'Check the line', tap: 'Tap Line check', text: 'It lists danger, terrain flags and weather for this line. Read it, then close it with ✕.', enter: () => { closed = sheet(); }, at: box('b-check'), done: () => closed() },
-    { title: 'You’re ready', text: 'Clear this line and draw your own. “How to use” at the bottom plays this again.', next: 'Start planning' }
+    { title: 'You’re ready', text: 'Clear this line and draw your own. “Help” at the bottom plays this again.', next: 'Start planning' }
   ];
 
   const hole = el('div', { id: 'coach-hole' }), arrow = el('div', { id: 'coach-arrow' }), card = el('div', { id: 'coach-card', tabIndex: -1 });

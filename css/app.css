@@ -115,9 +115,9 @@ label.set select { font: inherit; color: var(--text); background: #0d1218; borde
 .saved .day-weather { border-color: #50b848; border-style: dashed; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pair button { height: 44px; border-radius: 22px; border: 1px solid var(--line); background: none; }
-#wx-now, .fine button { border: 0; background: none; padding: 0; color: var(--accent); }
+#wx-now, .fine button, .fine a { border: 0; background: none; padding: 0; color: var(--accent); }
 #wx-now { min-height: 32px; text-align: right; }
-.fine button { font-size: 11px; text-decoration: underline; padding: 6px 0; }
+.fine button, .fine a { font-size: 11px; text-decoration: underline; padding: 6px 0; }
 #safety { width: min(460px, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh; margin: auto; border: 0; }
 #safety[open] { display: flex; flex-direction: column; gap: 16px; padding: 20px; overflow: auto; }
 #safety h2 { margin: 6px 0 0; font-size: 22px; font-weight: 300; line-height: 1.3; }

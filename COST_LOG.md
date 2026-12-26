@@ -168,7 +168,11 @@ About 39,000 output tokens, $3.40 and 17 minutes, including docs and push (last 
 
 About 19,000 output tokens, $1.30 and 10 minutes, including docs and push (last minute estimated). Outside services: $0.
 
-**All twenty-nine rounds: about 854,000 output tokens, 7 hours 48 minutes, $70.50.**
+## Round 30: webcams link to Alaska 511 (26 December 2026 UTC)
+
+About 5,000 output tokens, $0.60 and 8 minutes, including docs and push (last minute estimated). Outside services: $0.
+
+**All thirty rounds: about 859,000 output tokens, 7 hours 56 minutes, $71.10.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.
