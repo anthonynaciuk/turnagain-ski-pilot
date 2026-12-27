@@ -176,7 +176,7 @@ About 5,000 output tokens, $0.60 and 8 minutes, including docs and push (last mi
 
 About 12,000 output tokens, $1.30 and 10 minutes, including docs and push (last minute estimated). Outside services: $0.
 
-## Round 32: share card (26 December 2026 UTC)
+## Round 32: share card (27 December 2026 UTC)
 
 About 26,000 output tokens, $2.40 and 16 minutes, including docs and push (last minute estimated). Outside services: $0.
 
