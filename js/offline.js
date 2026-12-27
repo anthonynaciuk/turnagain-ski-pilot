@@ -6,7 +6,7 @@ const KEY = 'offline-v1', SHELL = 'shell-v1', MAPS = 'maps-v1', Z = 11; // an ar
 /** Every file the app needs to start. tests/offline.test.mjs checks this list against the folders. */
 export const APP = ['./', 'css/app.css', 'data/ground/overview.json', 'data/sample-avalanche.json',
   ...['maplibre-contour.mjs', 'maplibre-gl-worker.mjs', 'maplibre-gl.css', 'maplibre-gl.mjs'].map((f) => `vendor/${f}`),
-  ...['avalanche', 'dem-fixes', 'diy', 'diy-feeds', 'diy-rules', 'dom', 'intro', 'landcover', 'main', 'offline', 'plan', 'predict', 'regions', 'route', 'route-worker', 'safety', 'saved', 'sheets', 'store', 'style', 'terrain', 'weather'].map((f) => `js/${f}.js`)];
+  ...['avalanche', 'dem-fixes', 'diy', 'diy-feeds', 'diy-rules', 'dom', 'intro', 'landcover', 'main', 'offline', 'plan', 'predict', 'regions', 'route', 'route-worker', 'safety', 'saved', 'share', 'sheets', 'store', 'style', 'terrain', 'weather'].map((f) => `js/${f}.js`)];
 
 const tileAt = ([lon, lat], z) => [Math.floor(lonToX(lon, z) / 256), Math.floor(latToY(lat, z) / 256)];
 const edges = ([x, y], n, z) => [xToLon(x * 256, z), yToLat((y + n) * 256, z), xToLon((x + n) * 256, z), yToLat(y * 256, z)];

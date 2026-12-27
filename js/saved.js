@@ -141,11 +141,11 @@ export function savedSheet(results, on) {
   else body.push(el('div.box.warn', el('strong', 'Within your limits is not a go-ahead'), 'It checks only the limits below. It does not know the snowpack or buried weak layers. Read the full avalanche forecast before you go.'));
   for (const item of items) {
     const r = results?.find((x) => x.item.id === item.id);
-    const name = el('input', { value: item.name, maxLength: 60, onchange: () => { change(item.id, (x) => [{ ...x, name: name.value.trim() || x.name }]); on.changed(); } });
+    const name = el('input', { value: item.name, maxLength: 60, onchange: () => { change(item.id, (x) => [{ ...x, ...(name.value.trim() ? { name: name.value.trim(), named: true } : {}) }]); on.changed(); } });
     name.setAttribute('aria-label', 'Name');
     const drop = el('button', { type: 'button', onclick: () => { if (drop.dataset.sure) { change(item.id, () => []); on.changed(); } else { drop.dataset.sure = '1'; drop.textContent = 'Tap again to remove'; } } }, 'Remove');
     body.push(el('section.saved', name, r ? [r.problem && el('div.box.warn', r.problem), r.old && el('div.box.warn', el('strong', `Checked with data saved ${when(r.old)}`), 'No connection to at least one forecast service. A newer forecast may differ.'), ...r.days.map(dayRow)] : el('p.mute', 'Checking…'),
-      el('div.pair', el('button', { type: 'button', onclick: () => on.open(item) }, 'Show on map'), drop)));
+      el(item.ends ? 'div.pair.three' : 'div.pair', el('button', { type: 'button', onclick: () => on.open(item) }, 'Show on map'), item.ends && el('button', { type: 'button', onclick: () => on.share(item) }, 'Share'), drop)));
   }
   const pick = (key, label, options) => {
     const s = el('select', { onchange: () => { write(SET, { ...limits(), [key]: JSON.parse(s.value) }); on.changed(); } }, options.map(([v, t]) => el('option', { value: JSON.stringify(v) }, t)));

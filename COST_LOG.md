@@ -176,7 +176,11 @@ About 5,000 output tokens, $0.60 and 8 minutes, including docs and push (last mi
 
 About 12,000 output tokens, $1.30 and 10 minutes, including docs and push (last minute estimated). Outside services: $0.
 
-**All thirty-one rounds: about 871,000 output tokens, 8 hours 6 minutes, $72.40.**
+## Round 32: share card (26 December 2026 UTC)
+
+About 26,000 output tokens, $2.40 and 16 minutes, including docs and push (last minute estimated). Outside services: $0.
+
+**All thirty-two rounds: about 897,000 output tokens, 8 hours 22 minutes, $74.80.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

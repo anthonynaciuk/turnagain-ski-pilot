@@ -13,6 +13,7 @@ import * as Store from './store.js';
 import { ALL_VIEW, AREA, ASSUMED_BANDS, BANDS_FT, DETAIL, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, cellsIn, detailed, inArea, middle, regionAt } from './regions.js';
 import * as Diy from './diy.js';
 import * as Predict from './predict.js';
+import { openShare } from './share.js';
 import * as Saved from './saved.js';
 import * as Offline from './offline.js';
 import { offerIntro } from './intro.js';
@@ -493,6 +494,7 @@ $('b-time').onclick = () => route && Sheets.timelineSheet({ route, time: picked(
 function showVia() {
   $('jump').hidden = !grid || pins.length === 1 || adding; // out of the way while a point is being picked
   $('save').hidden = pins.length !== 1 && !(pins.length === 2 && route);
+  $('b-share').hidden = !(pins.length === 2 && route);
   $('save').textContent = pins.length === 1 ? 'Save this place' : 'Save line';
   $('via').hidden = pins.length < 2;
   const full = vias.length >= MIDDLES;
@@ -520,7 +522,7 @@ const checkSaved = async () => {
   $('saved-note').classList.toggle('good', checked.some((r) => r.days.some((d) => d.state === 'yes')));
 };
 const savedSheet = () => {
-  const token = sheetFor = { saved: true }, on = { open: showSaved, changed: async () => { checked = null; await checkSaved(); if (sheetFor === token) draw(); } };
+  const token = sheetFor = { saved: true }, on = { open: showSaved, share: async (item) => { await showSaved(item); toShare = item; }, changed: async () => { checked = null; await checkSaved(); if (sheetFor === token) draw(); } };
   const draw = () => { const y = $('sheet').scrollTop; Saved.savedSheet(checked, on); $('sheet').scrollTop = y; };
   draw();
   if (!checked) checkSaved().then(() => { if (sheetFor === token) draw(); });
@@ -567,6 +569,12 @@ async function showSaved(item) {
   mid.forEach(placeVia);
   item.ends.forEach(placePin);
 }
+
+// ---- share card ----
+let toShare = null; // a saved line to share once it is drawn
+/** Only a name the person typed goes on the card. The app's own guess is a place name, which they may not want to post. */
+const share = (item) => openShare(maplibregl, () => map.getStyle(), { coords: route.samples.map((p) => [p.lon, p.lat]), stats: route.stats, name: item?.named ? item.name : '' });
+$('b-share').onclick = () => route && share();
 
 // ---- offline areas ----
 const showKept = () => { if (map.getSource('kept')) map.getSource('kept').setData(navigator.onLine ? empty : { type: 'FeatureCollection', features: Offline.list().filter((a) => a.done).map(({ box: [w, s, e, n] }) => feature({}, 'LineString', [[w, s], [e, s], [e, n], [w, n], [w, s]])) }); };
@@ -644,7 +652,7 @@ async function computeRoute() {
   } catch (e) {
     console.warn(e);
     if (id === job) say('Could not compute a track', 'Check your connection, then drag a point to retry.');
-  } finally { if (id === job) { $('busy').hidden = true; showVia(); } }
+  } finally { if (id === job) { $('busy').hidden = true; showVia(); if (toShare && route) share(toShare); toShare = null; } }
 }
 
 function placePin(at) {

@@ -158,6 +158,21 @@ export function buildStyle({ wetCanvas, bounds, demUrl, contourUrl, wxCanvas, wx
   };
 }
 
+/** The share card's map: the style on screen without weather, danger, warnings and, unless asked for, names. */
+export function cardStyle(base, { ground, trees, coords, names }) {
+  const drop = new Set(['zones', 'flags', 'kept', 'areas', 'diy', 'wind']), list = (features) => ({ type: 'FeatureCollection', features: features.flat() });
+  const named = ['creek-name', 'lake-name', 'trail-name', 'road-name', 'highway-name', 'land-name', 'town-name', 'pass-name', 'peak-name'];
+  const sources = Object.fromEntries(Object.entries(base.sources).filter(([id, s]) => s.type !== 'canvas' && !drop.has(id)));
+  for (const k of ['roads', 'water', 'places']) sources[k] = { type: 'geojson', data: list(ground.map((g) => g[k].features ?? g[k])) };
+  sources.route = { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } } };
+  trees.forEach((t, i) => { sources[`forest-${i}`] = { type: 'canvas', animate: false, ...t }; });
+  const paint = { bg: { 'background-color': GROUND.gray[0] }, relief: { 'hillshade-highlight-color': GROUND.gray[1] }, 'route-case': { 'line-width': 13 }, 'route-edge': { 'line-width': 9.5 }, route: { 'line-width': 6.5 } };
+  const layers = base.layers.filter((l) => (!l.source || sources[l.source]) && !l.id.startsWith('forest-') && (l.type !== 'symbol' || (names && named.includes(l.id))))
+    .map((l) => ({ ...l, paint: { ...l.paint, ...paint[l.id] }, layout: { ...l.layout, visibility: 'visible' } }));
+  layers.splice(layers.findIndex((l) => l.id === 'water'), 0, ...trees.map((_, i) => ({ id: `forest-${i}`, type: 'raster', source: `forest-${i}`, minzoom: DETAIL - 0.5, paint: { 'raster-fade-duration': 0 } })));
+  return { ...base, sources, layers };
+}
+
 /** Small thin-line symbols drawn at double size for sharp screens. */
 export function addSymbols(map) {
   const make = (id, draw) => {

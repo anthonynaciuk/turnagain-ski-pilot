@@ -125,6 +125,7 @@ const scenarios = {
       await p.waitForFunction(() => /High/.test(document.querySelector('#danger').textContent), null, { timeout: 20000 });
       assert.match(await text('#danger'), /saved/i, 'the danger rating says it is a saved copy'); assert.match(await text('#wx'), /forecast saved/); assert.doesNotMatch(await text('#wx'), /SAMPLE/);
       const off = (await route(p, 'no signal', from, to)).txt; await shot(p, 'nosignal'); assert.equal(off, online, 'the same line as online');
+      await p.click('#b-share'); await p.waitForFunction(() => !document.querySelector('#s-body .pair button').disabled, null, { timeout: 45000 }); assert.equal(await p.textContent('#s-body [role=status]'), '', 'the card has no gaps'); await shot(p, 'nosignal-share'); await p.click('#s-close');
       await p.click('#b-check'); await p.waitForTimeout(1500); assert.match(await sheet(p), /Saved copy from/); await shot(p, 'nosignal-check'); await p.click('#s-close');
       await p.click('#clear'); await p.click('#danger'); await p.waitForTimeout(800); assert.match(await sheet(p), /Saved copy from/); await p.click('#s-close');
       await p.evaluate(() => window.__map.jumpTo({ center: [-149.17, 60.785], zoom: 14.5 })); await settle(p); await shot(p, 'nosignal-close');
@@ -215,6 +216,29 @@ const scenarios = {
     await p.evaluate(([k, v]) => { const all = JSON.parse(v), { vias, ...old } = all[0]; localStorage.setItem(k, JSON.stringify([{ ...old, via: vias[0] }])); }, kept);
     await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await again(); assert.equal(await p.locator('.pin.via').count(), 1, 'a line saved the old way still opens'); await inOrder([V[0]]);
     await p.click('#clear'); assert.equal(await p.locator('.pin').count(), 0); assert.equal(await p.locator('.maplibregl-popup').count(), 0);
+    return p;
+  },
+  async share() { // the story card: size, privacy, name, the phone's share sheet, saving, and a saved line
+    const p = await open({ storm: true, diy: true }), ok = () => p.waitForFunction(() => !document.querySelector('#s-body .pair button').disabled, null, { timeout: 45000 });
+    await p.evaluate(() => { navigator.canShare = () => true; navigator.share = async (d) => { window.__shared = d.files[0]; window.__keys = Object.keys(d).join(); }; });
+    const save = async (name) => { const [d] = await Promise.all([p.waitForEvent('download'), p.getByText('Save image', { exact: true }).click()]); await d.saveAs(`${out}/card-${name}.jpg`); return d.suggestedFilename(); };
+    assert.equal(await p.isHidden('#b-share'), true); await p.click('[data-wx=snow]');
+    await route(p, 'tincan', [-149.1988, 60.7957], [-149.1424, 60.782]);
+    const before = await p.evaluate(() => [window.__map.getZoom(), window.__map.getCenter().lng].join()), t0 = Date.now(); await p.click('#b-share'); await ok(); console.log('card drawn in', ((Date.now() - t0) / 1000).toFixed(1), 's');
+    assert.equal(await p.inputValue('#s-body input[type=text]'), '', 'no name is suggested'); assert.equal(await p.isChecked('#card-names'), false);
+    await shot(p, 'share'); assert.equal(await save('plain'), 'ski-line.jpg');
+    await p.fill('#s-body input[type=text]', 'Christmas lap with the crew'); await ok(); await p.click('#s-body .main'); await p.waitForFunction(() => window.__shared);
+    const got = await p.evaluate(async () => { const f = window.__shared, b = await createImageBitmap(f); return { w: b.width, h: b.height, type: f.type, kb: Math.round(f.size / 1000), keys: window.__keys }; }); console.log(JSON.stringify(got));
+    assert.deepEqual([got.w, got.h, got.type, got.keys], [1080, 1920, 'image/jpeg', 'files']); await save('named');
+    await p.check('#card-names'); await p.waitForTimeout(200); await ok(); await save('places'); await p.uncheck('#card-names');
+    const red = () => p.evaluate(() => { const d = document.querySelector('#card').getContext('2d').getImageData(0, 0, 1080, 1230).data; let n = 0; for (let i = 0; i < d.length; i += 4) n += d[i] === 255 && d[i + 1] === 31 && d[i + 2] === 20; return n; });
+    await p.waitForTimeout(200); await ok(); assert.ok((await red()) > 5000, 'the line shows'); await p.check('#card-hide'); await p.waitForTimeout(200); await ok(); assert.equal(await red(), 0, 'no trace of the line'); await save('hidden'); await shot(p, 'share-hidden'); await p.uncheck('#card-hide'); await p.waitForTimeout(200); await ok();
+    await p.click('#s-close'); assert.equal(await p.evaluate(() => [window.__map.getZoom(), window.__map.getCenter().lng].join()), before, 'the map on screen is untouched'); assert.equal(await p.locator('.maplibregl-canvas').count(), 1, 'the second map is gone');
+    await p.click('#save'); await p.waitForSelector('.saved'); await p.getByText('Share', { exact: true }).last().click(); await p.waitForSelector('#card', { timeout: 30000 }); await ok(); assert.equal(await p.inputValue('#s-body input[type=text]'), '', 'the guessed name stays off');
+    await p.click('#s-close'); await p.click('#b-saved'); await p.fill('.saved input', 'My lap'); await p.press('.saved input', 'Enter'); await p.waitForTimeout(500); await p.locator('.saved').getByText('Share', { exact: true }).click(); await p.waitForSelector('#card', { timeout: 30000 }); await ok(); assert.equal(await p.inputValue('#s-body input[type=text]'), 'My lap');
+    await p.evaluate(() => { navigator.canShare = undefined; }); await p.fill('#s-body input[type=text]', 'x'); await ok(); assert.equal(await p.locator('#s-body .main').isHidden(), true, 'without a share sheet, only saving'); await p.click('#s-close');
+    await p.click('#clear'); assert.equal(await p.isHidden('#b-share'), true);
+    await longRoute(p, 'long card', [-149.1988, 60.7957], [-148.86, 60.93]); await p.click('#b-share'); await ok(); assert.equal(await p.textContent('#s-body [role=status]'), ''); await save('long');
     return p;
   },
   async plan() {
