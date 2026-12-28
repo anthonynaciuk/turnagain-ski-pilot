@@ -13,8 +13,6 @@ const ROOM = { top: 235, bottom: 355, left: 60, right: 60 }; // around the line,
 const CREDITS = ['Map © OpenStreetMap contributors, Overture Maps. Elevation: AWS Terrain Tiles, USGS.', 'Trees: Meta and World Resources Institute, CC BY 4.0.'];
 const FACE = 'Roboto, Inter, system-ui, sans-serif';
 
-/** The app's address as people would type it. */
-export const address = ({ host, pathname }) => (host + pathname).replace(/index\.html$/, '').replace(/\/$/, '');
 const time = (hours) => { const m = Math.round((hours * 60) / 5) * 5; return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
 export const numbers = ({ distance, gain, hours }) => [[(distance / 1609.344).toFixed(1), 'miles'], [(Math.round((gain * 3.28084) / 10) * 10).toLocaleString('en-US'), 'feet up'], [time(hours), 'hours, estimated']];
 /** Breaks a name into at most two lines, and says the type size at which they fit. `width(text, size)` measures. */
@@ -55,7 +53,7 @@ async function drawMap(maplibregl, base, coords, names, hide) {
   } finally { map?.remove(); box.remove(); }
 }
 
-function compose(out, { canvas, ends }, name, stats, where) {
+function compose(out, { canvas, ends }, name, stats) {
   const x = out.getContext('2d');
   const shade = (y0, y1, a0, a1) => { const g = x.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, `rgba(9,12,16,${a0})`); g.addColorStop(1, `rgba(9,12,16,${a1})`); x.fillStyle = g; x.fillRect(0, Math.min(y0, y1), W, Math.abs(y1 - y0)); };
   const write = (t, px, y, size, { weight = 400, color = '#fff', align = 'left', halo = size / 7 } = {}) => {
@@ -77,10 +75,10 @@ function compose(out, { canvas, ends }, name, stats, where) {
   SLOPE_CLASSES.forEach((c, i) => { x.fillStyle = `rgb(${c.color})`; x.fillRect(SIDE + i * step, 1262, step, 9); write(`${c.label}${i ? '' : '°'}`, SIDE + i * step, 1300, 24, { color: '#d5dce3' }); });
   numbers(stats).forEach(([big, small], i) => { const px = [SIDE, W / 2, W - SIDE][i], align = ['left', 'center', 'right'][i]; write(big, px, 1398, 84, { weight: 600, align, halo: 4 }); write(small, px, 1436, 28, { align, color: '#d5dce3', halo: 3 }); });
   x.fillStyle = 'rgba(255,255,255,0.35)'; x.fillRect(SIDE, 1462, W - 2 * SIDE, 1.5);
+  // The web address stays off: it holds the owner's GitHub name.
   write(APP, SIDE, 1508, 36, { weight: 600, halo: 3 });
-  write(where, SIDE, 1543, 26, { color: '#7cc4ff', halo: 2 });
-  write('A drawn line, not a recommendation.', SIDE, 1576, 24, { color: '#d5dce3', halo: 2 });
-  CREDITS.forEach((c, i) => write(c, SIDE, 1616 + i * 28, 20, { color: '#b4bec8', halo: 2 }));
+  write('A drawn line, not a recommendation.', SIDE, 1545, 24, { color: '#d5dce3', halo: 2 });
+  CREDITS.forEach((c, i) => write(c, SIDE, 1588 + i * 28, 20, { color: '#b4bec8', halo: 2 }));
 }
 
 /** Opens the sheet. `line` = {coords, stats, name}; `base()` gives the style of the map on screen. */
@@ -95,7 +93,7 @@ export function openShare(maplibregl, base, { coords, stats, name = '' }) {
     const id = ++turn;
     ready(false);
     if (!part) return;
-    compose(canvas, part, title.value, stats, address(location));
+    compose(canvas, part, title.value, stats);
     const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.93));
     if (id !== turn) return;
     if (!blob) { note.textContent = 'This browser could not make the image.'; return; }

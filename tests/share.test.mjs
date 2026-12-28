@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { address, fitName, numbers } from '../js/share.js';
+import { readFileSync } from 'node:fs';
+import { fitName, numbers } from '../js/share.js';
 import { cardStyle } from '../js/style.js';
 
 const width = (t, size) => t.length * size * 0.55;
-test('the card shows the address without the file name', () => {
-  assert.equal(address({ host: 'example.org', pathname: '/ski/index.html' }), 'example.org/ski');
-  assert.equal(address({ host: 'example.org', pathname: '/' }), 'example.org');
-});
+test('the card never shows the web address', () => assert.doesNotMatch(readFileSync(new URL('../js/share.js', import.meta.url), 'utf8'), /location|github\.io/));
 test('numbers read in miles, feet and hours', () => assert.deepEqual(numbers({ distance: 4345, gain: 847, hours: 3.24 }).map((n) => n[0]), ['2.7', '2,780', '3:15']));
 test('a name takes at most two lines and never runs off the card', () => {
   assert.deepEqual(fitName('Tincan', width, 900), { size: 84, lines: ['Tincan'] });
