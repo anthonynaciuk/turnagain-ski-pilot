@@ -68,7 +68,7 @@ async function route(page, name, from, to) {
 }
 async function result(page, name) {
   await page.waitForFunction(() => /ft up|No track|Could not|Points/.test(document.querySelector('#r-title').textContent), null, { timeout: 30000 });
-  const txt = await page.$eval('#route', (e) => e.innerText.replace(/\n/g, ' ')), warn = await page.textContent('#r-warn');
+  const txt = await page.evaluate(() => ['r-title', 'r-text'].map((k) => document.getElementById(k).textContent).join(' ')), warn = await page.textContent('#r-warn');
   console.log(`${name}: ${txt} | ${warn}`);
   assert.match(txt, /ft up/);
   return { txt, warn };
@@ -205,13 +205,13 @@ const scenarios = {
     const inOrder = async (pts) => { const got = await passes(pts); assert.ok(got.every(([d, i], k) => d < 30 && (!k || i > got[k - 1][1])), JSON.stringify(got)); };
     await route(p, 'plain', A, B); const plain = await title();
     for (const [i, v] of V.entries()) { const y0 = (await p.evaluate((x) => window.__map.project(x), v)).y; await p.click('#via'); await p.waitForTimeout(400); const q = await p.evaluate((x) => window.__map.project(x), v); console.log('the card moved the map by', Math.round(q.y - y0), 'px'); await p.touchscreen.tap(q.x, q.y); await ready(); await inOrder(V.slice(0, i + 1)); assert.equal(await p.locator('.pin.via').count(), i + 1); }
-    assert.equal(await p.isDisabled('#via'), true); assert.match(await text(), /tap one to remove/); assert.equal((await p.$$eval('.pin.via', (e) => e.map((x) => x.textContent))).join(''), '123');
+    assert.equal(await p.isDisabled('#via'), true); assert.match(await text(), /3\/3/); assert.match(await p.getAttribute('#via', 'aria-label'), /remove/); assert.equal((await p.$$eval('.pin.via', (e) => e.map((x) => x.textContent))).join(''), '123');
     const three = await title(); assert.notEqual(three, plain); await shot(p, 'way-three');
     await p.click('#b-check'); await p.waitForSelector('#sheet[open]'); await p.click('#s-close');
     await p.click('#save'); await p.waitForSelector('.saved'); await p.click('#s-close');
     const kept = await p.evaluate(() => Object.entries(localStorage).find(([, v]) => /"ends"/.test(v))); assert.equal(JSON.parse(kept[1])[0].vias.length, 3);
-    await p.click('.pin.via >> nth=1'); assert.equal(await p.textContent('.drop'), 'Remove point 2'); await shot(p, 'way-drop'); await p.click('.drop'); await ready(); await inOrder([V[0], V[2]]); assert.equal((await p.$$eval('.pin.via', (e) => e.map((x) => x.textContent))).join(''), '12'); assert.match(await text(), /2 of 3/);
-    const again = async () => { await p.click('#b-saved'); await p.waitForSelector('.saved'); await p.locator('.saved button', { hasText: /map/i }).first().click(); await ready(); };
+    await p.click('.pin.via >> nth=1'); assert.equal(await p.textContent('.drop'), 'Remove point 2'); await shot(p, 'way-drop'); await p.click('.drop'); await ready(); await inOrder([V[0], V[2]]); assert.equal((await p.$$eval('.pin.via', (e) => e.map((x) => x.textContent))).join(''), '12'); assert.match(await text(), /2\/3/);
+    const again = async () => { if (await p.isVisible('#more')) await p.click('#more'); await p.click('#b-saved'); await p.waitForSelector('.saved'); await p.locator('.saved button', { hasText: /map/i }).first().click(); await ready(); };
     await again(); assert.equal(await title(), three, 'a saved line comes back whole'); await inOrder(V);
     await p.evaluate(([k, v]) => { const all = JSON.parse(v), { vias, ...old } = all[0]; localStorage.setItem(k, JSON.stringify([{ ...old, via: vias[0] }])); }, kept);
     await p.reload(); await p.waitForSelector('#hour:not([disabled])'); await again(); assert.equal(await p.locator('.pin.via').count(), 1, 'a line saved the old way still opens'); await inOrder([V[0]]);
@@ -235,10 +235,32 @@ const scenarios = {
     await p.waitForTimeout(200); await ok(); assert.ok((await red()) > 5000, 'the line shows'); await p.check('#card-hide'); await p.waitForTimeout(200); await ok(); assert.equal(await red(), 0, 'no trace of the line'); await save('hidden'); await shot(p, 'share-hidden'); await p.uncheck('#card-hide'); await p.waitForTimeout(200); await ok();
     await p.click('#s-close'); assert.equal(await p.evaluate(() => [window.__map.getZoom(), window.__map.getCenter().lng].join()), before, 'the map on screen is untouched'); assert.equal(await p.locator('.maplibregl-canvas').count(), 1, 'the second map is gone');
     await p.click('#save'); await p.waitForSelector('.saved'); await p.getByText('Share', { exact: true }).last().click(); await p.waitForSelector('#card', { timeout: 30000 }); await ok(); assert.equal(await p.inputValue('#s-body input[type=text]'), '', 'the guessed name stays off');
-    await p.click('#s-close'); await p.click('#b-saved'); await p.fill('.saved input', 'My lap'); await p.press('.saved input', 'Enter'); await p.waitForTimeout(500); await p.locator('.saved').getByText('Share', { exact: true }).click(); await p.waitForSelector('#card', { timeout: 30000 }); await ok(); assert.equal(await p.inputValue('#s-body input[type=text]'), 'My lap');
+    await p.click('#s-close'); await p.click('#more'); await p.click('#b-saved'); await p.fill('.saved input', 'My lap'); await p.press('.saved input', 'Enter'); await p.waitForTimeout(500); await p.locator('.saved').getByText('Share', { exact: true }).click(); await p.waitForSelector('#card', { timeout: 30000 }); await ok(); assert.equal(await p.inputValue('#s-body input[type=text]'), 'My lap');
     await p.evaluate(() => { navigator.canShare = undefined; }); await p.fill('#s-body input[type=text]', 'x'); await ok(); assert.equal(await p.locator('#s-body .main').isHidden(), true, 'without a share sheet, only saving'); await p.click('#s-close');
     await p.click('#clear'); assert.equal(await p.isHidden('#b-share'), true);
     await longRoute(p, 'long card', [-149.1988, 60.7957], [-148.86, 60.93]); await p.click('#b-share'); await ok(); assert.equal(await p.textContent('#s-body [role=status]'), ''); await save('long');
+    return p;
+  },
+  async room() { // with a line drawn the map keeps about two thirds of the screen, and nothing is lost behind More
+    const p = await open(), seen = (q) => p.isVisible(q);
+    for (const [width, height] of [[360, 640], [411, 731], [390, 844]]) {
+      await p.setViewportSize({ width, height }); await p.waitForTimeout(200);
+      const from = [-149.1988, 60.7957], to = [-149.1424, 60.782]; // the start begins high on the screen, where the controls are
+      await p.evaluate(([a, b]) => { const m = window.__map; m.jumpTo({ center: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], zoom: 11.6 }); m.panBy([0, m.project(a).y - 112], { duration: 0 }); }, [from, to]);
+      for (const q of [from, to]) { const a = await p.evaluate((x) => window.__map.project(x), q); await p.touchscreen.tap(a.x, a.y); await p.waitForTimeout(450); }
+      await result(p, `${width}`); await settle(p);
+      const map = await p.$eval('#map', (e) => e.getBoundingClientRect().height), share = map / height; console.log(`${width} x ${height}: map ${Math.round(map)} px, ${(share * 100).toFixed(0)}%`);
+      await shot(p, `room-${width}`); assert.ok(share > 0.66, `map share ${share}`); assert.equal(await p.evaluate(() => innerWidth), width, 'nothing wider than the screen');
+      const rows = await p.evaluate(() => [...document.querySelectorAll('#b-check, #b-time, #via, #b-share, #save, #clear')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), r.right]; })); assert.equal(new Set(rows.map((r) => r[0])).size, 1, 'one row of actions'); assert.ok(rows.every((r) => r[1] <= width - 8));
+      for (const q of ['#r-short', '.fine', '#more']) assert.equal(await seen(q), true, q); assert.match(await p.textContent('#r-short'), /Avalanche slopes above/); assert.equal(await seen('#b-saved'), false);
+      const clear = await p.evaluate(() => { const under = document.querySelector('header').getBoundingClientRect().bottom, low = document.querySelector('#jump').getBoundingClientRect().top; return [...document.querySelectorAll('.pin')].every((e) => { const r = e.getBoundingClientRect(); return r.top > under && r.bottom < low && r.left > 0 && r.right < innerWidth; }); }); assert.equal(clear, true, 'both ends clear of the controls');
+      await p.click('#more'); assert.equal(await seen('#r-warn'), true); assert.equal(await seen('#r-text'), true); assert.equal(await seen('#b-saved'), true); assert.equal(await seen('#r-short'), false); if (width === 360) await shot(p, 'room-open');
+      await p.click('#more'); assert.equal(await seen('#b-saved'), false);
+      const pull = (dy) => p.evaluate((d) => { const t = document.querySelector('#r-title'), at = (y) => new Touch({ identifier: 1, target: t, clientX: 90, clientY: y }); t.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [at(400)] })); t.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [at(400 + d)] })); }, dy);
+      await pull(-60); assert.equal(await seen('#b-saved'), true, 'pulls up'); await pull(60); assert.equal(await seen('#b-saved'), false, 'and down');
+      if (width === 360) { await p.click('[data-wx=snow]'); await settle(p); await shot(p, 'room-snow'); await p.click('[data-wx=snow]'); await p.click('#via'); assert.equal(await seen('#r-text'), true, 'what to tap is shown'); await p.waitForTimeout(200); await shot(p, 'room-add'); await p.click('#via'); }
+      await p.click('#clear'); assert.equal(await seen('#b-saved'), true);
+    }
     return p;
   },
   async plan() {

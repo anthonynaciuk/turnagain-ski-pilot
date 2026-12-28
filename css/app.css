@@ -11,7 +11,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 #map { flex: 1; min-height: 0; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 
-header { position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top)); left: 8px; right: 8px; display: grid; gap: 6px; pointer-events: none; }
+header { position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top)); left: 8px; right: 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; pointer-events: none; }
 .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
 .top > * { pointer-events: auto; background: var(--glass); border-radius: 12px; }
 .top button, #danger { position: relative; }
@@ -23,7 +23,7 @@ header { position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top))
 .toggles { display: flex; }
 .toggles button { height: 34px; padding: 0 10px; border: 0; border-radius: 12px; background: none; color: var(--mute); }
 .toggles button[aria-pressed="true"] { color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
-#region { height: 34px; max-width: 136px; padding: 0 6px 0 9px; border: 0; font: inherit; color: var(--text); }
+#region { height: 34px; max-width: 136px; flex: 0 1 136px; min-width: 0; padding: 0 6px 0 9px; border: 0; font: inherit; color: var(--text); }
 #legend, #sky-legend, #zone-legend { padding: 5px 6px 3px; font-size: 10px; line-height: 1.2; color: var(--text); display: flex; pointer-events: none; }
 #legend span { width: 20px; text-align: center; }
 #legend i { display: block; height: 6px; margin-bottom: 2px; }
@@ -56,6 +56,29 @@ header { position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top))
 #route span { color: var(--mute); }
 #clear { min-width: 72px; height: 44px; border-radius: 22px; border: 1px solid var(--line); background: none; }
 #r-warn { margin: 0; padding: 7px 11px; border: 1px solid var(--route); border-radius: 10px; color: #ffb4ae; }
+#more, #r-short { display: none; }
+/* A line is on the map: one row each for numbers, warning, actions and time. */
+#panel.slim { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 4px 16px max(6px, env(safe-area-inset-bottom)); }
+.slim #route, .slim #route > div, .slim #line-more, .slim #r-more { display: contents; }
+.slim #r-title { flex: 1; order: 1; font-size: 15px; font-weight: 500; }
+.slim #more { display: block; order: 1; min-height: 36px; padding: 0 0 0 12px; border: 0; background: none; color: var(--accent); }
+.slim #r-text { flex: 1 0 100%; order: 2; padding-bottom: 4px; color: var(--mute); }
+.slim #r-warn, .slim #r-short { flex: 1 0 100%; order: 3; }
+.slim #r-short { display: block; padding: 4px 9px; border: 1px solid var(--route); border-radius: 9px; background: none; color: #ffb4ae; font-size: 12px; text-align: left; }
+.slim #r-more button, .slim #line-more button, .slim #clear { flex: 0 1 auto; order: 4; min-width: 0; height: 40px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--accent); white-space: nowrap; }
+.slim #r-more button { order: 3; }
+.slim #clear { order: 5; margin-left: auto; color: var(--mute); }
+.slim #wx { flex: 1 0 100%; order: 6; padding-top: 4px; }
+.slim #days { height: 14px; margin-top: 2px; }
+.slim #days span { line-height: 14px; }
+.slim #hour { height: 32px; margin: -4px 0; }
+.slim #ahead { top: 7px; }
+.slim #snow-legend { margin: 3px 0 4px; }
+.slim #snow-legend > span { display: none; }
+.slim #snow-legend div { height: 15px; margin: 0; }
+.slim #snow-legend b { line-height: 15px; }
+.slim .fine { flex: 1 0 100%; order: 7; }
+.slim:not(.open) .fine span { display: none; }
 #wx { border-top: 1px solid var(--line); padding-top: 8px; }
 #days { position: relative; height: 16px; margin-top: 4px; font-size: 11px; color: var(--mute); }
 #days span { cursor: pointer; line-height: 16px;  position: absolute; padding-left: 4px; border-left: 1px solid var(--line); }
@@ -106,7 +129,7 @@ label.set select { font: inherit; color: var(--text); background: #0d1218; borde
 #r-more { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #r-more button { height: 44px; border-radius: 22px; border: 1px solid var(--accent); background: none; }
 #line-more { display: flex; justify-content: space-between; gap: 16px; }
-#line-more:not(:has(button:not([hidden]))) { display: none; }
+#panel:not(.slim) #line-more:not(:has(button:not([hidden]))) { display: none; }
 #line-more button:disabled { color: var(--mute); }
 #line-more button, #saved-note { min-height: 36px; border: 0; background: none; padding: 0; color: var(--accent); text-align: left; }
 #saved-note.good { color: #9be39b; }

@@ -428,12 +428,42 @@ const pins = [];
 let job = 0, adding = false; // whether the next tap sets a middle point
 const MIDDLES = 3, vias = []; // optional middle points, in the order the line takes them
 
-const say = (title, text = '', warn = '') => {
+let said = [], open = false; // the card's last words, and whether the person opened the full card
+/** `short` is the warning in a few words, or '' for none. Giving it means a finished line: the card then folds to its key numbers. */
+const say = (title, text = '', warn = '', short = null) => {
+  said = [title, text, warn, short];
   $('r-title').textContent = title;
   $('r-text').textContent = text;
   $('r-warn').textContent = warn;
-  $('r-warn').hidden = !warn;
+  $('r-short').textContent = `${short ?? ''} ›`;
+  fold();
 };
+/** With a line drawn the map gets the room: the card keeps the numbers, the warning, the actions and the slider. More shows the rest. */
+function fold() {
+  const [, , warn, short] = said, done = short !== null, brief = done && !open;
+  $('panel').classList.toggle('slim', pins.length === 2);
+  $('panel').classList.toggle('open', open);
+  $('r-text').hidden = brief;
+  $('r-warn').hidden = !warn || brief;
+  $('r-short').hidden = !short || !brief;
+  $('more').hidden = !done;
+  $('more').textContent = open ? 'Less' : 'More';
+  $('more').setAttribute('aria-expanded', open);
+}
+$('more').onclick = $('r-short').onclick = () => { open = !open; fold(); };
+{ // pull the card up or down, as an alternative to More
+  let y0 = null;
+  $('panel').addEventListener('touchstart', (e) => { y0 = $('more').hidden || e.target.closest('#wx') ? null : e.touches[0].clientY; }, { passive: true });
+  $('panel').addEventListener('touchend', (e) => { const dy = y0 === null ? 0 : e.changedTouches[0].clientY - y0; if (Math.abs(dy) > 30 && open !== dy < 0) { open = dy < 0; fold(); } }, { passive: true });
+}
+/** Moves the map only if part of a new line is off the screen or under the controls. */
+function showWhole(coords) {
+  map.resize(); // the card has just changed size
+  const m = $('map').getBoundingClientRect(), top = document.querySelector('header').getBoundingClientRect().bottom - m.top + 16, low = m.height - 58, pts = coords.map((c) => map.project(c));
+  if (pts.every((p) => p.x > 18 && p.x < m.width - 18 && p.y > top && p.y < low)) return;
+  const lons = coords.map((c) => c[0]), lats = coords.map((c) => c[1]);
+  map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: { top: top + 6, bottom: 66, left: 30, right: 30 }, maxZoom: map.getZoom(), duration: 250 });
+}
 const setRoute = (coords) => map.getSource('route').setData(coords ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } } : empty);
 const inWorker = (msg, transfer) => new Promise((ok, bad) => {
   const done = () => { worker.removeEventListener('message', got); worker.removeEventListener('error', fail); };
@@ -483,7 +513,8 @@ function showFlags() {
     const flags = Sheets.terrainFlags(route);
     flags.find((f) => f.key === 'above')?.parts.forEach((p) => line('above', p));
     Sheets.lineZones(route, picked()).forEach((z) => z.problems.forEach((x) => x.parts.forEach((p) => line('problem', p))));
-    $('b-check').textContent = `Line check${flags.length ? ` · ${flags.length} flag${flags.length > 1 ? 's' : ''}` : ''}`;
+    $('b-check').textContent = `Check${flags.length ? ` (${flags.length})` : ''}`;
+    $('b-check').setAttribute('aria-label', `Line check, ${flags.length} flag${flags.length === 1 ? '' : 's'}`);
   }
   map.getSource('flags').setData({ type: 'FeatureCollection', features });
 }
@@ -495,16 +526,18 @@ function showVia() {
   $('jump').hidden = !grid || pins.length === 1 || adding; // out of the way while a point is being picked
   $('save').hidden = pins.length !== 1 && !(pins.length === 2 && route);
   $('b-share').hidden = !(pins.length === 2 && route);
-  $('save').textContent = pins.length === 1 ? 'Save this place' : 'Save line';
+  $('save').textContent = pins.length === 1 ? 'Save this place' : 'Save';
   $('via').hidden = pins.length < 2;
   const full = vias.length >= MIDDLES;
   $('via').disabled = full;
-  $('via').textContent = full ? `${MIDDLES} points: tap one to remove` : adding ? 'Cancel' : vias.length ? `Add middle point (${vias.length} of ${MIDDLES})` : 'Add middle point';
+  $('via').textContent = full ? `Points ${MIDDLES}/${MIDDLES}` : adding ? 'Cancel' : vias.length ? `Add (${vias.length}/${MIDDLES})` : 'Add point';
+  $('via').setAttribute('aria-label', full ? 'All middle points used. Tap one on the map to remove it' : adding ? 'Cancel' : `Add middle point, ${vias.length} of ${MIDDLES} used`);
+  fold();
 }
 let told = []; // what the card said before "tap the map"
 $('via').onclick = () => {
   pop?.remove();
-  if ((adding = !adding)) { told = ['r-title', 'r-text', 'r-warn'].map((k) => $(k).textContent); say('Tap where the line should pass', `${vias.length ? `The track goes through it after point ${vias.length}.` : 'The track will go through that point.'} Later, drag a point to move it or tap it to remove it.`); }
+  if ((adding = !adding)) { told = said; say('Tap where the line should pass', `${vias.length ? `The track goes through it after point ${vias.length}.` : 'The track will go through that point.'} Later, drag a point to move it or tap it to remove it.`); }
   else say(...told);
   showVia();
 };
@@ -605,7 +638,7 @@ async function offlineSheet(note = '') {
 $('b-offline').onclick = () => offlineSheet();
 loaded.then(() => setTimeout(() => Offline.refresh().catch((e) => console.warn('Offline copy of the app:', e)), 8000)); // after the map and the feeds
 
-async function computeRoute() {
+async function computeRoute({ fit = false } = {}) {
   const id = ++job, z = T.BASE_Z;
   adding = false;
   showVia();
@@ -646,9 +679,11 @@ async function computeRoute() {
     showFlags();
     const over = r.samples.filter((p) => p.above).length * r.spacing, out = r.samples.filter((p) => p.bare).length;
     const s = r.stats, mi = (m) => (m / 1609.344).toFixed(1), ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
-    say(`${mi(s.distance)} mi · ${ft(s.gain).toLocaleString()} ft up · about ${Math.floor(min / 60)} h ${min % 60} min`,
+    say(`${mi(s.distance)} mi · ${ft(s.gain).toLocaleString()} ft up · ~${Math.floor(min / 60)} h ${min % 60} min`,
       `${out === r.samples.length ? 'No trail or tree data this far out.' : `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.${out ? ' Part of the line has no trail or tree data.' : ''}`} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.${gaps?.n ? ' No signal: only the saved area was searched.' : ''}`,
-      [over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`, s.over35 >= 60 && `${ft(s.over35).toLocaleString()} ft of it is 35° or steeper: expect a boot pack in avalanche terrain`].filter(Boolean).join('. '));
+      [over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`, s.over35 >= 60 && `${ft(s.over35).toLocaleString()} ft of it is 35° or steeper: expect a boot pack in avalanche terrain`].filter(Boolean).join('. '),
+      [over >= 60 && `Avalanche slopes above ${mi(over)} mi of line`, s.over35 >= 60 ? `${ft(s.over35).toLocaleString()} ft at 35°+, boot pack` : s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft at 30°+`, (out > 0 || gaps?.n) && 'some map data missing'].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase()));
+    if (fit) showWhole(r.samples.map((p) => [p.lon, p.lat]));
   } catch (e) {
     console.warn(e);
     if (id === job) say('Could not compute a track', 'Check your connection, then drag a point to retry.');
@@ -661,7 +696,7 @@ function placePin(at) {
   pins.push(pin);
   $('clear').hidden = false;
   $('saved-note').hidden = true;
-  if (pins.length === 2) computeRoute();
+  if (pins.length === 2) computeRoute({ fit: true });
   else { say('Now tap your end point', 'You can drag either point later.'); showVia(); }
 }
 let pop = null; // the small card that takes a middle point away
@@ -730,7 +765,7 @@ loaded.then(() => {
     pins.splice(0).forEach((p) => p.remove());
     pop?.remove();
     vias.splice(0).forEach((p) => p.remove());
-    adding = false;
+    adding = open = false;
     showVia();
     setRoute(null);
     route = null;

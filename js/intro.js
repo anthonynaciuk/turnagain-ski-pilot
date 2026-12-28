@@ -42,8 +42,8 @@ function start({ map, regional, hasRoute }, again) {
     { title: 'Set your start', tap: 'Tap inside the circle', text: 'This is the Tincan parking lot.',
       enter: () => { clear(); view([FROM, TO], { top: 190, bottom: 200, left: 70, right: 70 }); }, at: spot(FROM), done: () => pins() > 0 },
     { title: 'Set your end point', tap: 'Tap inside the circle', text: 'This is the top of Tincan. The track takes a few seconds to appear.', at: spot(TO), done: () => pins() > 1 && (hasRoute() || /^(No track|Could not|Points are)/.test($('r-title').textContent)) },
-    { title: 'Read the result', text: 'The red line prefers trails and low-angle ground. It’s a suggestion: it knows nothing about today’s snow. Warnings show here in red.', at: box('route', 'r-warn') },
-    { title: 'Check the line', tap: 'Tap Line check', text: 'It lists danger, terrain flags and weather for this line. Read it, then close it with ✕.', enter: () => { closed = sheet(); }, at: box('b-check'), done: () => closed() },
+    { title: 'Read the result', text: 'The red line prefers trails and low-angle ground. It’s a suggestion: it knows nothing about today’s snow. Warnings show here in red. Tap More for details.', at: box('r-title', 'r-short', 'r-warn') },
+    { title: 'Check the line', tap: 'Tap Check', text: 'It lists danger, terrain flags and weather for this line. Read it, then close it with ✕.', enter: () => { closed = sheet(); }, at: box('b-check'), done: () => closed() },
     { title: 'You’re ready', text: 'Clear this line and draw your own. “Help” at the bottom plays this again.', next: 'Start planning' }
   ];
 
