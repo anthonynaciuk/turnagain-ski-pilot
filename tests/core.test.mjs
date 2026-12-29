@@ -110,6 +110,19 @@ test('a crest is judged by its gentler side', () => {
   const top = (g) => Math.max(...[28, 29, 30, 31].map((c) => R.crestAngle(g, 30 * 60 + c)));
   assert.ok(top(ridge(50, 48)) > 38); assert.ok(top(ridge(50, 25)) < 26);
 });
+// A face right across the map, with the points above and below it.
+const band = (deg) => { const top = 150 * Math.tan((deg * Math.PI) / 180); return { heights: field(100, 100, 9, (x, y) => 100 + Math.max(0, Math.min(top, (y - 400) * Math.tan((deg * Math.PI) / 180)))), w: 100, h: 100, cell: 9, step: 1, start: [50, 10], end: [50, 90] }; };
+test('a steep face is crossed only with a middle point on it, up to 55 degrees', () => {
+  assert.equal(R.solve(band(50)), null);
+  assert.equal(R.solve({ ...band(50), vias: [[50, 20]] }), null, 'a point beside the face does not open it');
+  const r = R.solve({ ...band(50), vias: [[50, 52]] });
+  assert.ok(r.stats.maxFace > 48 && r.stats.maxFace < 51 && r.stats.onFace > 100, JSON.stringify(r.stats)); assert.ok(r.samples.some((s) => s.face));
+  const f = R.solve({ ...band(60), vias: [[50, 52]] }); assert.ok(f.tooSteep > 58 && f.tooSteep < 61, JSON.stringify(f));
+});
+test('the face ends where the ground turns away or lies back', () => {
+  const g = R.buildGrid(field(100, 100, 9, (x, y) => 300 - 1.2 * Math.max(Math.abs(x - 450), Math.abs(y - 450))), 100, 100, 9, 1), f = R.faceAt(g, [50, 75]); // a pyramid
+  assert.ok(f[80 * 100 + 50] && f[65 * 100 + 50]); assert.ok(!f[50 * 100 + 75] && !f[25 * 100 + 50]); assert.equal(R.faceAt(R.buildGrid(flat.heights.slice(), 100, 100, 9, 1), [50, 50]), null);
+});
 test('burned lines have no gaps', () => {
   const b = R.burnLines([{ code: 1, pts: [[0.5, 0.5], [9.5, 6.5]] }], 10, 8);
   for (let x = 0; x < 10; x++) assert.ok([0, 1, 2, 3, 4, 5, 6, 7].some((y) => b[y * 10 + x]));

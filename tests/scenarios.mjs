@@ -281,6 +281,15 @@ const scenarios = {
     p.errors.length = 0; // tiles outside the saved square cannot load
     return p;
   },
+  async face() { // Highbush Peak: a middle point on the southwest face opens it, with a warning; without one the line goes round
+    const p = await open(), from = [-149.00241, 60.93406], to = [-148.98906, 60.94055], on = [-148.9933, 60.93849];
+    const round = await route(p, 'round', from, to); assert.doesNotMatch(round.warn, /steep face/);
+    await p.click('#via'); const q = await p.evaluate((x) => window.__map.project(x), on); await p.touchscreen.tap(q.x, q.y); await p.waitForTimeout(500);
+    const up = await result(p, 'face'); assert.match(up.warn, /You chose a steep face: [\d,]+ ft of it is 45° or steeper, up to 5[0-5]°/); assert.match(await p.textContent('#r-short'), /^Steep face you chose/);
+    await settle(p); await shot(p, 'face'); await p.click('#b-check'); assert.match(await sheet(p), /Steep face you chose/); await shot(p, 'face-check'); await p.click('#s-close');
+    await p.click('.pin.via'); await p.click('.drop'); await p.waitForTimeout(400); const back = await result(p, 'point removed'); assert.equal(back.txt, round.txt);
+    return p;
+  },
   async room() { // with a line drawn the map keeps about two thirds of the screen, and nothing is lost behind More
     const p = await open(), seen = (q) => p.isVisible(q);
     for (const [width, height] of [[360, 640], [411, 731], [390, 844]]) {

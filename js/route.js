@@ -7,6 +7,7 @@ import { slopeFromHeights } from './terrain.js';
 
 export const MAX_SLOPE = 45; // never routed across, except in a chute and right at the chosen points
 const CHUTE_TOP = 52;        // steepest ground a boot pack up a chute may cross
+export const FACE_TOP = 55;  // steepest ground on an open face that the person chose with a middle point
 const COST = [[0, 1], [20, 1], [25, 1.4], [30, 3.5], [35, 14], [40, 45], [45, 110]];
 
 /** Cost multiplier for crossing ground of a given slope angle. */
@@ -87,6 +88,43 @@ function groundCost(grid, i) {
   if (side <= 0) cost *= 1 + (KNIFE - 1) * within(crestAngle(grid, i), 32, 40);
   return { cost, boot };
 }
+
+// ---- a steep face chosen with a middle point ----
+const ON_FACE = 38, FOOT = 30, WIDE = 250, TURN = Math.cos((60 * Math.PI) / 180); // degrees at the point, degrees where the face ends, metres to each side, how far it may turn
+/**
+ * The open face under a middle point: 1 for each of its cells, or null if the point is not on one. It runs from the foot to
+ * where the climb tops out: connected ground of 30° or more that faces about the same way, up to 250 m to each side.
+ * A point in a chute keeps the chute rules, unless `any`.
+ */
+export function faceAt({ elev, slope, shape, w, h, cell }, [c, r], any = false) {
+  if (!any && within(shape[r * w + c], 1, FULL) > 0.5) return null;
+  const k = Math.max(1, Math.round(45 / cell)); // which way the ground faces, over about 90 m, so that small bumps do not cut the face short
+  let seed = -1;
+  for (let y = Math.max(k, r - 1); y <= Math.min(h - 1 - k, r + 1); y++) for (let x = Math.max(k, c - 1); x <= Math.min(w - 1 - k, c + 1); x++) {
+    const i = y * w + x;
+    if (slope[i] >= ON_FACE && (seed < 0 || slope[i] > slope[seed])) seed = i;
+  }
+  if (seed < 0) return null;
+  const down = (i) => { const x = elev[i - k] - elev[i + k], y = elev[i - k * w] - elev[i + k * w], n = Math.hypot(x, y) || 1; return [x / n, y / n]; };
+  const [dx, dy] = down(seed), sx = seed % w, sy = (seed / w) | 0, out = new Uint8Array(w * h), todo = [seed];
+  let steepest = 0;
+  out[seed] = 1;
+  while (todo.length) {
+    const i = todo.pop(), x = i % w, y = (i / w) | 0;
+    steepest = Math.max(steepest, slope[i]);
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      const nx = x + a, ny = y + b, j = ny * w + nx;
+      if (nx < k || ny < k || nx >= w - k || ny >= h - k || out[j] || slope[j] < FOOT) continue;
+      if (Math.abs((nx - sx) * dy - (ny - sy) * dx) * cell > WIDE) continue;
+      const [ex, ey] = down(j);
+      if (ex * dx + ey * dy < TURN) continue;
+      out[j] = 1; todo.push(j);
+    }
+  }
+  return steepest >= MAX_SLOPE ? out : null; // under 45° the usual rules already allow it
+}
+/** Cost per metre of booting up a chosen face. It rises with the angle, so the line still takes the gentler part of it. */
+const faceCost = (deg) => 4 + (deg - 35) ** 2 / 40;
 
 export const TRAIL = 1, ROAD = 2;
 const WAY = [1, 0.5, 0.45];  // open ground, trail, road
@@ -196,8 +234,10 @@ for (const a of [-1, 1]) for (const b of [-1, 1]) {
   MOVES.push({ dc: a, dr: 2 * b, via: [[0, b], [a, b]] });
 }
 
-/** Returns an array of [col,row] or null when nothing under MAX_SLOPE connects the points. */
-export function findPath(grid, start, end) {
+/** Returns an array of [col,row] or null when nothing under MAX_SLOPE connects the points. `ends` are the chosen steep faces under
+ *  the start and the end, if any, open up to `top` degrees. */
+export function findPath(grid, start, end, ends = [], top = FACE_TOP) {
+  const faces = ends.filter(Boolean);
   const { elev, slope, tree, way, creek, w, h, cell } = grid;
   const N = w * h, S = start[1] * w + start[0], E = end[1] * w + end[0];
   const near = Math.ceil(40 / cell);
@@ -205,9 +245,10 @@ export function findPath(grid, start, end) {
   for (let i = 0; i < N; i++) {
     let { cost: c, boot: b } = groundCost(grid, i);
     if (b > 0.3) boot[i] = b;
+    if (slope[i] >= 35 && slope[i] <= top && faces.some((f) => f[i])) { c = Math.min(c, faceCost(slope[i])); boot[i] = 1; } // straight up, on foot
     if (c === Infinity) {
       const x = i % w, y = (i / w) | 0;
-      const byEnd = [start, end].some((p) => Math.abs(p[0] - x) <= near && Math.abs(p[1] - y) <= near);
+      const byEnd = [start, end].some((p, k) => !(ends[k] && slope[i] > top) && Math.abs(p[0] - x) <= near && Math.abs(p[1] - y) <= near);
       if (byEnd) c = 200;
     }
     if (way[i]) c = Math.min(c, 3) * WAY[way[i]]; // a trail or road is a proven way across steep ground
@@ -239,6 +280,7 @@ export function findPath(grid, start, end) {
       if (done[j]) continue;
       let f = (base[i] + base[j]) / 2;
       for (const [a, b] of m.via) f = Math.max(f, base[(r + b) * w + c + a]);
+      if (m.dc * m.dr && !m.via.length && faces.some((q) => q[i] || q[j]) && (base[i + m.dc] === Infinity || base[j - m.dc] === Infinity)) continue; // no cutting a cliff's corner on a chosen face
       if (f === Infinity) continue;
       const d = Math.hypot(m.dc, m.dr) * cell;
       const dz = elev[j] - elev[i], grade = dz / d;
@@ -261,13 +303,20 @@ export function findPath(grid, start, end) {
 }
 
 /** Light smoothing. A point moves only if it does not land on steeper ground. */
-export function smooth(path, grid) {
+export function smooth(path, grid, faces = []) {
   const at = ([c, r]) => grid.slope[Math.round(r) * grid.w + Math.round(c)];
   const wood = ([c, r]) => grid.tree[Math.round(r) * grid.w + Math.round(c)];
+  /** Beside a cliff on a chosen face the line stays exactly where the search put it. */
+  const tight = ([c, r]) => {
+    const x = Math.round(c), y = Math.round(r);
+    if (!faces.some((f) => f?.[y * grid.w + x])) return false;
+    for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) if (grid.slope[(y + b) * grid.w + x + a] > FACE_TOP) return true;
+    return false;
+  };
   let p = path;
   for (let pass = 0; pass < 2; pass++) {
     p = p.map((q, i) => {
-      if (!i || i === p.length - 1 || grid.way[Math.round(q[1]) * grid.w + Math.round(q[0])]) return q;
+      if (!i || i === p.length - 1 || grid.way[Math.round(q[1]) * grid.w + Math.round(q[0])] || tight(q)) return q;
       const n = [0, 1].map((k) => (p[i - 1][k] + 2 * q[k] + p[i + 1][k]) / 4);
       return at(n) <= Math.max(at(q), 25) && wood(n) <= wood(q) + 0.1 ? n : q;
     });
@@ -276,13 +325,13 @@ export function smooth(path, grid) {
 }
 
 /** Statistics measured on the line that is drawn, sampled about every half cell. */
-export function routeStats(path, grid) {
+export function routeStats(path, grid, faces = []) {
   const { elev, slope, tree, way, w, h, cell } = grid;
   const height = (c, r) => {
     const x = Math.min(Math.floor(c), w - 2), y = Math.min(Math.floor(r), h - 2), a = c - x, b = r - y, i = y * w + x;
     return (elev[i] * (1 - a) + elev[i + 1] * a) * (1 - b) + (elev[i + w] * (1 - a) + elev[i + w + 1] * a) * b;
   };
-  const s = { distance: 0, gain: 0, loss: 0, maxSlope: 0, maxOffWay: 0, over30: 0, over35: 0, onWay: 0, inTrees: 0 };
+  const s = { distance: 0, gain: 0, loss: 0, maxSlope: 0, maxOffWay: 0, over30: 0, over35: 0, onFace: 0, maxFace: 0, onWay: 0, inTrees: 0 };
   let last = height(...path[0]), ref = last;
   for (let i = 1; i < path.length; i++) {
     const [a, b] = [path[i - 1], path[i]];
@@ -304,6 +353,7 @@ export function routeStats(path, grid) {
       }
       if (sl >= 30) s.over30 += d;
       if (sl >= 35) s.over35 += d;
+      if (sl >= MAX_SLOPE && !way[at] && faces.some((f) => f[at])) { s.onFace += d; s.maxFace = Math.max(s.maxFace, sl); }
     }
   }
   s.hours = (s.distance / 1000 + s.gain / 100) / 4; // Munter method, uphill skinning rate 4
@@ -368,7 +418,7 @@ export function narrowRidge({ elev, w, h, cell }, c, r) {
 }
 
 /** Evenly spaced samples of the ground along a path, about every 20 m. */
-export function describe(path, grid) {
+export function describe(path, grid, faces = []) {
   const { elev, slope, way, w, h, cell } = grid, legs = [0];
   for (let i = 1; i < path.length; i++) legs.push(legs[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]) * cell);
   const total = legs.at(-1), n = Math.max(1, Math.round(total / 20)), samples = [];
@@ -380,7 +430,7 @@ export function describe(path, grid) {
     const c = Math.max(1, Math.min(w - 2, Math.round(x))), r = Math.max(1, Math.min(h - 2, Math.round(y))), j = r * w + c;
     const east = elev[j - 1] - elev[j + 1], north = elev[j + w] - elev[j - w]; // downhill direction
     samples.push({ x, y, elev: elev[j], slope: slope[j], aspect: Math.round(((Math.atan2(east, north) * 180) / Math.PI + 360) / 45) % 8,
-      way: way[j], above: slopesAbove(grid, c, r), drop: dropBelow(grid, c, r), ridge: narrowRidge(grid, c, r) });
+      way: way[j], face: slope[j] >= MAX_SLOPE && !way[j] && faces.some((f) => f[j]), above: slopesAbove(grid, c, r), drop: dropBelow(grid, c, r), ridge: narrowRidge(grid, c, r) });
   }
   return { samples, spacing: total / n };
 }
@@ -389,12 +439,27 @@ export function solve({ heights, w, h, cell, step, start, vias = [], end, trees,
   const grid = buildGrid(heights, w, h, cell, step, { trees, ways: burnLines(ways, w, h), creeks: burnLines(creeks, w, h) });
   const snap = (p) => [Math.min(grid.w - 1, Math.floor(p[0] / step)), Math.min(grid.h - 1, Math.floor(p[1] / step))];
   const stops = [start, ...vias, end].map(snap);
-  let path = [];
-  for (let i = 1; i < stops.length; i++) { // through the middle points in order, each stretch its own best line
-    const leg = findPath(grid, stops[i - 1], stops[i]);
-    if (!leg) return null;
-    path = path.concat(smooth(leg, grid).slice(i > 1 ? 1 : 0));
+  const facesAt = (any) => stops.map((p, k) => (k && k < stops.length - 1 ? faceAt(grid, p, any) : null));
+  const run = (faces) => { // through the middle points in order, each stretch its own best line
+    let path = [];
+    for (let k = 1; k < stops.length; k++) {
+      const open = [faces[k - 1], faces[k]], leg = findPath(grid, stops[k - 1], stops[k], open);
+      if (!leg) { // would steeper ground on the chosen face have let it through?
+        const over = open.some(Boolean) ? findPath(grid, stops[k - 1], stops[k], open, 90) : null;
+        return over && { tooSteep: Math.max(...over.map(([c, r]) => r * grid.w + c).filter((q) => open.some((f) => f?.[q])).map((q) => grid.slope[q])) };
+      }
+      path = path.concat(smooth(leg, grid, open).slice(k > 1 ? 1 : 0));
+    }
+    return path;
+  };
+  const long = (p) => p.reduce((d, q, k) => (k ? d + Math.hypot(q[0] - p[k - 1][0], q[1] - p[k - 1][1]) : 0), 0);
+  let faces = facesAt(false), path = run(faces);
+  const whole = facesAt(true);
+  if (whole.some((f, k) => f && !faces[k])) { // a point in a groove: the whole face opens only if the groove leads nowhere, or a long way round
+    const other = run(whole);
+    if (Array.isArray(other) ? !Array.isArray(path) || long(path) > 1.5 * long(other) : !path) { path = other; faces = whole; }
   }
-  const px = (v) => (v + 0.5) * step, { samples, spacing } = describe(path, grid);
-  return { path: path.map(([c, r]) => [px(c), px(r)]), stats: routeStats(path, grid), spacing, samples: samples.map((s) => ({ ...s, x: px(s.x), y: px(s.y) })) };
+  if (!Array.isArray(path)) return path;
+  const all = faces.filter(Boolean), px = (v) => (v + 0.5) * step, { samples, spacing } = describe(path, grid, all);
+  return { path: path.map(([c, r]) => [px(c), px(r)]), stats: routeStats(path, grid, all), spacing, samples: samples.map((s) => ({ ...s, x: px(s.x), y: px(s.y) })) };
 }

@@ -541,6 +541,7 @@ function showFlags() {
     const s = route.samples, line = (kind, p) => { const c = s.slice(p.from, p.to + 1).map((q) => [q.lon, q.lat]); if (c.length > 1) features.push({ type: 'Feature', properties: { kind }, geometry: { type: 'LineString', coordinates: c } }); };
     const flags = Sheets.terrainFlags(route);
     flags.find((f) => f.key === 'above')?.parts.forEach((p) => line('above', p));
+    flags.find((f) => f.key === 'face')?.parts.forEach((p) => line('face', p));
     Sheets.lineZones(route, picked()).forEach((z) => z.problems.forEach((x) => x.parts.forEach((p) => line('problem', p))));
     $('b-check').textContent = `Check${flags.length ? ` (${flags.length})` : ''}`;
     $('b-check').setAttribute('aria-label', `Line check, ${flags.length} flag${flags.length === 1 ? '' : 's'}`);
@@ -700,7 +701,8 @@ async function computeRoute({ fit = false } = {}) {
     const r = await inWorker({ id, heights, w, h, cell, step: w * h > 700000 ? 2 : 1, start: [a[0] - x0, a[1] - y0], vias: all.slice(1, -1).map((v) => [v[0] - x0, v[1] - y0]), end: [b[0] - x0, b[1] - y0],
       trees, ways: Land.linesFor(roads, x0, y0, w, h, Land.wayCode), creeks: Land.linesFor(water, x0, y0, w, h, Land.creekCode) }, [heights.buffer, trees.buffer]);
     if (id !== job) return;
-    if (!r) return say('No track found', 'Every way there crosses ground too steep to route: 45°, or 52° in a narrow chute. Drag a point and try again.');
+    if (r?.tooSteep) return say('No track found', `The face you chose reaches about ${Math.ceil(r.tooSteep)}° on the way, over the app’s 55° limit for a face. Drag the middle point to a gentler part of it, or to another way up.`);
+    if (!r) return say('No track found', `Every way there crosses ground too steep to route: 45°, or 52° in a narrow chute. Drag a point and try again.${vias.length ? '' : ' If you mean to climb a steep face, put a middle point on it: the app then allows up to 55° there.'}`);
     setRoute(r.path.map(([x, y]) => [T.xToLon(x + x0, z), T.yToLat(y + y0, z)]));
     for (const p of r.samples) { p.lon = T.xToLon(p.x + x0, z); p.lat = T.yToLat(p.y + y0, z); p.glacier = Land.onGlacier(water, p.lon, p.lat); }
     await attach(r);
@@ -713,8 +715,8 @@ async function computeRoute({ fit = false } = {}) {
     const s = r.stats, mi = (m) => (m / 1609.344).toFixed(1), ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
     say(`${mi(s.distance)} mi · ${ft(s.gain).toLocaleString()} ft up · ~${Math.floor(min / 60)} h ${min % 60} min`,
       `${out === r.samples.length ? 'No trail or tree data this far out.' : `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.${out ? ' Part of the line has no trail or tree data.' : ''}`} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.${gaps?.n ? ' No signal: only the saved area was searched.' : ''}`,
-      [permit && 'Glacier National Park needs a winter permit, and parts of it close', over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`, s.over35 >= 60 && `${ft(s.over35).toLocaleString()} ft of it is 35° or steeper: expect a boot pack in avalanche terrain`].filter(Boolean).join('. '),
-      [over >= 60 && `Avalanche slopes above ${mi(over)} mi of line`, s.over35 >= 60 ? `${ft(s.over35).toLocaleString()} ft at 35°+, boot pack` : s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft at 30°+`, permit && 'park permit and closures', (out > 0 || gaps?.n) && 'some map data missing'].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase()));
+      [s.onFace && `You chose a steep face: ${ft(s.onFace) || 'under 10'} ft of it is 45° or steeper, up to ${Math.round(s.maxFace)}°. A fall or slide here could kill you. It is a boot pack, not a skin track`, permit && 'Glacier National Park needs a winter permit, and parts of it close', over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`, s.over35 >= 60 && `${ft(s.over35).toLocaleString()} ft of it is 35° or steeper: expect a boot pack in avalanche terrain`].filter(Boolean).join('. '),
+      [s.onFace && `Steep face you chose: up to ${Math.round(s.maxFace)}°`, over >= 60 && `Avalanche slopes above ${mi(over)} mi of line`, s.over35 >= 60 ? `${ft(s.over35).toLocaleString()} ft at 35°+, boot pack` : s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft at 30°+`, permit && 'park permit and closures', (out > 0 || gaps?.n) && 'some map data missing'].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase()));
     if (fit) showWhole(r.samples.map((p) => [p.lon, p.lat]));
   } catch (e) {
     console.warn(e);

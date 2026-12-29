@@ -192,7 +192,11 @@ About 18,000 output tokens, $1.20 and 15 minutes, including docs and push (last 
 
 About 66,000 output tokens, $7.50 and 29 minutes, including docs and push (last minute estimated). Outside services: $0.
 
-**All thirty-five rounds: about 984,000 output tokens, 9 hours 9 minutes, $85.30.**
+## Round 36: A steep face opens when a middle point is put on it (29 December 2026 UTC)
+
+About 27,000 output tokens, $4.80 and 20 minutes, including docs and push (last minute estimated). Outside services: $0.
+
+**All thirty-six rounds: about 1011,000 output tokens, 9 hours 29 minutes, $90.10.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

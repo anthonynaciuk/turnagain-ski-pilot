@@ -187,6 +187,7 @@ function profile(route, marks) {
 export function terrainFlags(route) {
   const part = (key) => Plan.stretches(route.samples, route.spacing, (s) => s[key]), sum = (a) => a.reduce((t, p) => t + p.length, 0), out = [];
   const add = (key, title, text, cls = 'warn') => { const parts = part(key); if (parts.length) out.push({ key, parts, title: `${title} · ${mi(sum(parts))}`, text, cls }); };
+  add('face', 'Steep face you chose', `Your middle point sends the line up open ground of 45° or more, up to ${Math.round(route.stats.maxFace)}°. The app never picks such ground by itself. A fall or a slide here could kill you. The map can miss cliffs, cornices and ice. Look at the face yourself before you commit.`, 'bad');
   add('above', 'Avalanche slopes above you', 'Slopes of 30° or more stand above this part of the line and could reach it, even where the ground under you is flat. Screened from elevation only, out to about a mile.', 'bad');
   add('drop', 'Steep drop below', 'You cross a slope of 30° or more that runs into ground of 50° or more. A slide or fall could carry you over it.');
   add('ridge', 'Narrow ridge', 'The ground falls away at 35° or more on both sides. Watch for cornices.');
@@ -250,7 +251,7 @@ export function lineSheet({ route, time }) {
 
   body.push(el('h3', 'Terrain flags'));
   for (const f of flags) body.push(el(`div.box.${f.cls}`, el('strong', f.title), el('span', f.text)));
-  body.push(el('p.mute', flags.length ? `Yellow on the map marks slopes above you.${plain ? '' : ' Orange marks forecast problems.'}` : 'None found. That is not a safety rating.'));
+  body.push(el('p.mute', flags.length ? `Yellow on the map marks slopes above you.${route.stats.onFace ? ' Pink marks the steep face you chose.' : ''}${plain ? '' : ' Orange marks forecast problems.'}` : 'None found. That is not a safety rating.'));
 
   if (plain) return openSheet('Line check', [...body, ...parkLinks()]);
 

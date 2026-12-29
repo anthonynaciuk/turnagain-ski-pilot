@@ -39,7 +39,10 @@ export const ROUTES = [
   ['Hatcher: Mint Hut to Dnigi Hut', [-149.08, 61.8573], [-148.9514, 61.864], [5.6, 2490]],
   ['Hatcher: Seth Holden Hut to Dnigi Hut', [-149.04664, 61.90781], [-148.9489, 61.86253], [5.3, 1945]],
   ['Hatcher: Souvenir Peak', [-149.20813, 61.77781], [-149.05203, 61.78749], [5.9, 3855]],
-  ['Hatcher: Bullion by Lost Couloir', [-149.28111, 61.7937], [-149.30317, 61.79302], [1.1, 1450], [-149.30102, 61.79479]]
+  ['Hatcher: Bullion by Lost Couloir', [-149.28111, 61.7937], [-149.30317, 61.79302], [1.1, 1450], [-149.30102, 61.79479]],
+  // Highbush Peak near Girdwood: a boot pack up the southwest face when a middle point is put on it, and the gentler way round when not.
+  ['Highbush Peak, no middle point', [-149.00241, 60.93406], [-148.98906, 60.94055], [1.8, 2410]],
+  ['Highbush Peak up the southwest face', [-149.00241, 60.93406], [-148.98906, 60.94055], [0.86, 2190], [-148.9933, 60.93849]]
 ];
 const cut = `
 import sys,io,os,struct,urllib.request,numpy as np
@@ -60,7 +63,7 @@ for q in sys.argv[6:]:
 c=np.asarray(C)
 sys.stdout.buffer.write(o.tobytes()+c.tobytes())`;
 const out = [];
-for (const [name, A, B, want, V] of ROUTES) {
+for (const [name, A, B, want, V] of ROUTES.filter((q) => !process.env.ONLY || q[0].includes(process.env.ONLY))) {
   const [a, b, v] = [A, B, ...(V ? [V] : [])].map(([x, y]) => [T.lonToX(x, 13), T.latToY(y, 13)]);
   const cell = T.metresPerPixel((a[1] + b[1]) / 2, 13), span = Math.hypot(a[0] - b[0], a[1] - b[1]) * cell, pad = margin(a, b, cell);
   const x0 = Math.floor(Math.min(a[0], b[0]) - pad), y0 = Math.floor(Math.min(a[1], b[1]) - pad);
