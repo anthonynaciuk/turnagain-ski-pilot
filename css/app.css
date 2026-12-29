@@ -17,6 +17,10 @@ header { position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top))
 .top button, #danger { position: relative; }
 .top button::after { content: ""; position: absolute; inset: -5px 0; } /* finger-size target around a slim control */
 #danger { min-height: 40px; max-width: 190px; display: flex; align-items: center; gap: 7px; padding: 3px 11px 3px 4px; border: 0; border-radius: 20px; text-align: left; font-weight: 500; line-height: 1.2; }
+#b-plain { display: none; min-height: 40px; max-width: 190px; padding: 3px 12px; border: 1px dashed #ffc000; border-radius: 20px; text-align: left; line-height: 1.2; }
+.plain #b-plain { display: block; }
+/* the map-only region has no danger, weather or DIY, so their controls go away */
+.plain :is(#danger, #zone-legend, #sky-legend, [data-wx], #plus, #jump, #wx, .ak) { display: none; }
 #danger i { flex: none; width: 34px; height: 34px; }
 #danger svg { display: block; }
 #danger.not-current { outline: 1px dashed #ffc000; font-weight: 400; }

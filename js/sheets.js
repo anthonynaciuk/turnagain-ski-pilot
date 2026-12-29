@@ -8,7 +8,8 @@ import * as Predict from './predict.js';
 import { el, link, openSheet, svg } from './dom.js';
 
 const { FT, MILE, HOUR } = Plan;
-const at = (t, o) => new Date(t).toLocaleString('en-US', { timeZone: Wx.TZ, ...o });
+let zone = Wx.TZ; // the timeline of a Revelstoke line runs on its own clock
+const at = (t, o) => new Date(t).toLocaleString('en-US', { timeZone: zone, ...o });
 export const dayTime = (t) => (t ? at(t, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'unknown');
 const clock = (t) => at(t, { hour: 'numeric', minute: '2-digit' });
 export const span = (ms) => { const m = Math.round(ms / 3e5) * 5; return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim(); };
@@ -189,6 +190,9 @@ export function terrainFlags(route) {
   add('above', 'Avalanche slopes above you', 'Slopes of 30° or more stand above this part of the line and could reach it, even where the ground under you is flat. Screened from elevation only, out to about a mile.', 'bad');
   add('drop', 'Steep drop below', 'You cross a slope of 30° or more that runs into ground of 50° or more. A slide or fall could carry you over it.');
   add('ridge', 'Narrow ridge', 'The ground falls away at 35° or more on both sides. Watch for cornices.');
+  for (const name of route.parks ?? []) out.push(name.startsWith('Glacier')
+    ? { key: 'park', parts: [], title: `Enters ${name}`, text: 'Its backcountry needs a winter permit from November 15, and some areas close for avalanche control with artillery. The app does not show which. Check Parks Canada first.', cls: 'bad' }
+    : { key: 'park', parts: [], title: `Enters ${name}`, text: 'You need a park pass. Check Parks Canada for closures and permits first.', cls: 'warn' });
   add('glacier', 'Glacier', 'The line crosses mapped glacier. Expect crevasses that the map does not show. Glacier travel needs its own training, gear and partners.');
   return out;
 }
@@ -222,20 +226,33 @@ function zoneDanger({ zone, bands, assumed, product, failed, sample, savedAt, on
   return out;
 }
 
+const plainBox = () => el('div.box.warn', el('strong', 'No avalanche or weather information here'), 'The app covers only the map and routes in this region. Slope angle is not a danger rating. Read the avalanche and weather forecasts before you go: ', link('https://avalanche.ca/', 'Avalanche Canada'));
+const parkLinks = () => [el('h3', 'Closures and permits'), el('p', link('https://parks.canada.ca/pn-np/bc/glacier/visit/hiver-winter/ski', 'Glacier National Park winter permits')), el('p', link('https://parks.canada.ca/pn-np/bc/revelstoke/bulletins', 'Mount Revelstoke National Park bulletins'))];
+/** What the Revelstoke region has and lacks. */
+export function plainSheet() {
+  openSheet('Revelstoke: map and routes only', plainBox(), el('h3', 'How good the ground data is'),
+    el('p', 'Slope angles are coarser here than in Alaska. They come from satellite heights with a point about every 100 ft, so short steep pitches can be missed. Only the ground around town and the ski resort has lidar.'),
+    el('p', 'Checked against that lidar, the map colored about 9 of 10 open slopes that are truly 30° or steeper, but only about 3 of 4 in thick forest.'),
+    el('p.mute', 'Green dashed lines are national park boundaries. Private land, ski resort rules, heli and cat skiing areas and other closures are not marked.'), parkLinks());
+}
+
 export function lineSheet({ route, time }) {
-  const { samples, spacing, stats, grids } = route, up = Plan.climbTime(stats, settings().pace), pass = Plan.passing(samples, spacing, up), body = [];
+  const { samples, spacing, stats, grids, plain } = route, up = Plan.climbTime(stats, settings().pace), pass = Plan.passing(samples, spacing, up), body = [];
   const flags = terrainFlags(route), zones = lineZones(route, time), bare = Plan.lengthWhere(samples, spacing, (s) => !(s.zone >= 0) && !(s.diy >= 0)), own = route.diy ?? [], many = zones.length > 1 || (zones.length && (bare > 0 || own.length > 0));
-  body.push(el('p.mute', `If you start climbing ${dayTime(time)}. Move the slider on the map to change it.`));
+  if (!plain) body.push(el('p.mute', `If you start climbing ${dayTime(time)}. Move the slider on the map to change it.`));
   body.push(profile(route, [{ parts: flags.find((f) => f.key === 'above')?.parts ?? [], color: '#ffd166' }, { parts: zones.flatMap((z) => z.problems.flatMap((p) => p.parts)), color: '#f7941e' }]));
 
-  body.push(el('h3', 'Danger on this line'));
+  if (!plain) body.push(el('h3', 'Danger on this line'));
+  else body.push(plainBox());
   for (const z of zones) { body.push(...zoneDanger(z, route, many)); if (z.pred?.at(z.enter)) body.push(...predicted(z.pred, z.enter)); }
   own.forEach((d, k) => body.push(...diyDanger(d, k, route, time, pass)));
-  if (bare) body.push(el('div.box.warn', el('strong', `No forecast zone · ${zones.length || own.length ? mi(bare) : 'the whole line'}`), 'No avalanche center covers this ground. That does not mean low danger.'));
+  if (bare && !plain) body.push(el('div.box.warn', el('strong', `No forecast zone · ${zones.length || own.length ? mi(bare) : 'the whole line'}`), 'No avalanche center covers this ground. That does not mean low danger.'));
 
   body.push(el('h3', 'Terrain flags'));
   for (const f of flags) body.push(el(`div.box.${f.cls}`, el('strong', f.title), el('span', f.text)));
-  body.push(el('p.mute', flags.length ? 'Yellow on the map marks slopes above you. Orange marks forecast problems.' : 'None found. That is not a safety rating.'));
+  body.push(el('p.mute', flags.length ? `Yellow on the map marks slopes above you.${plain ? '' : ' Orange marks forecast problems.'}` : 'None found. That is not a safety rating.'));
+
+  if (plain) return openSheet('Line check', [...body, ...parkLinks()]);
 
   body.push(el('h3', 'Weather on the line'));
   /** Weather at a sample when you pass it: null past the end of the forecast, undefined when none loaded. */
@@ -293,8 +310,12 @@ const KEY = 'trip-v1', DEFAULTS = { pace: 'usual', drive: 60, buffer: 30 };
 export function settings() { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return DEFAULTS; } }
 
 export function timelineSheet({ route, time, now = Date.now() }) {
+  const { plain } = route;
+  let ahead = 0; // days from today, picked here where there is no slider
   const draw = () => {
-    const set = settings(), s = route.samples[0], noon = Wx.alaskaMidnight(time) + 12 * HOUR, light = Plan.sun(noon, s.lon, s.lat);
+    zone = plain?.tz ?? Wx.TZ;
+    const noonOf = (d) => Wx.alaskaMidnight(Wx.alaskaMidnight(time, zone) + (d * 24 + 12) * HOUR, zone) + 12 * HOUR; // again from midnight: clocks change twice a year
+    const set = settings(), s = route.samples[0], noon = noonOf(ahead), light = Plan.sun(noon, s.lon, s.lat);
     const t = Plan.timeline(route.stats, light, set.pace, set), row = (cls, when, name, note) => el(`div${cls}`, el('b', clock(when)), el('div', name, el('span', note)));
     const pick = (key, name, options) => {
       const sel = el('select', { onchange: () => { try { localStorage.setItem(KEY, JSON.stringify({ ...settings(), [key]: key === 'pace' ? sel.value : +sel.value })); } catch { /* not saved */ } draw(); } }, options.map(([v, label]) => el('option', { value: v }, label)));
@@ -302,7 +323,8 @@ export function timelineSheet({ route, time, now = Date.now() }) {
       return el('label.set', name, sel);
     };
     const mins = [0, 15, 30, 45, 60, 75, 90, 105, 120, 150, 180, 240, 300, 360];
-    openSheet('Trip timeline', el('p.mute', `${at(noon, { weekday: 'long', month: 'long', day: 'numeric' })}, counted back from dark. Move the slider on the map to change the day.`),
+    openSheet('Trip timeline', el('p.mute', `${at(noon, { weekday: 'long', month: 'long', day: 'numeric' })}, counted back from dark.${plain ? '' : ' Move the slider on the map to change the day.'}`),
+      plain && (() => { const sel = el('select', { id: 't-day', onchange: () => { ahead = +sel.value; draw(); } }, Array.from({ length: 7 }, (_, d) => el('option', { value: d }, at(noonOf(d), { weekday: 'short', month: 'short', day: 'numeric' })))); sel.value = ahead; return el('label.set', 'Day', sel); })(),
       t.darkStart && el('div.box.warn', el('strong', 'Not enough daylight'), `To finish on time you would start climbing before first light (${clock(light.dawn)}).`),
       !t.darkStart && now > t.home && now < light.dusk && el('div.box.warn', el('strong', 'Too late for today'), 'The leave-home time has passed.'),
       el('div.stops',
@@ -313,10 +335,11 @@ export function timelineSheet({ route, time, now = Date.now() }) {
         row('', t.out, 'Back at the car by', `15 min at the top, about ${span(t.down - 15 * Plan.MIN)} down.`),
         row('', t.dusk, 'Dark', `${span(set.buffer * Plan.MIN)} buffer before the end of civil twilight.`)),
       el('p.mute', `First light ${clock(light.dawn)} · Sunrise ${clock(light.sunrise)} · Sunset ${clock(light.sunset)}. Mountains hide the sun earlier.`),
-      link('https://511.alaska.gov/', 'Alaska 511 road conditions'), el('h3', 'Your numbers'),
+      plain ? link('https://www.drivebc.ca/', 'DriveBC road conditions') : link('https://511.alaska.gov/', 'Alaska 511 road conditions'), el('h3', 'Your numbers'),
       pick('pace', 'Pace', [['easy', 'Easy'], ['usual', 'Usual'], ['fast', 'Fast']]), pick('drive', 'Drive from home', mins.map((m) => [m, span(m * Plan.MIN)])),
       pick('buffer', 'Buffer before dark', [0, 15, 30, 45, 60, 90].map((m) => [m, `${m} min`])),
-      el('p.mute', 'Assumes you go home the way you came. Times use the Munter method.'));
+      el('p.mute', `Assumes you go home the way you came. Times use the Munter method.${plain ? ' Pacific time.' : ''}`));
+    zone = Wx.TZ;
   };
   draw();
 }

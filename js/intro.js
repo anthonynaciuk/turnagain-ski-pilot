@@ -16,7 +16,7 @@ export function offerIntro(app) {
   $('safety').addEventListener('close', go);
 }
 
-function start({ map, regional, hasRoute }, again) {
+function start({ map, regional, hasRoute, home }, again) {
   if ($('coach')) return;
   const on = (id) => $(id).getAttribute('aria-pressed') === 'true', pins = () => document.querySelectorAll('.pin').length;
   const box = (...ids) => () => {
@@ -30,7 +30,7 @@ function start({ map, regional, hasRoute }, again) {
   let hour, closed;
   const steps = [
     { title: 'Plan your first line', text: 'This takes about a minute. You’ll check the sky, read the avalanche forecast and draw a line up Tincan. Follow the arrows.',
-      enter: () => { clear(); view(REGIONS[0].view, 0); if (!on('t-slope')) $('t-slope').click(); } },
+      enter: () => { clear(); home(); view(REGIONS[0].view, 0); if (!on('t-slope')) $('t-slope').click(); } },
     { title: 'Start with the sky', tap: 'Tap Clouds', text: 'It zooms out to show every area together.',
       at: () => { const r = document.querySelector('[data-wx=cloud]').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; }, done: regional },
     { title: 'Read the clouds', text: 'Brown is clear ground. Haze to white is thin to thick cloud. Blue dots are light snow, teal then green is heavier. Gray strokes are rain. Each area is tagged Clear, Sun/Cloud, Cloudy or Stormy. Outlines show avalanche danger, gray where there’s no rating.' + (isOn() ? ' Dots with dashed rings are DIY: one person’s estimate, not a forecast.' : ''), at: box('sky-legend'), low: true },

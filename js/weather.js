@@ -57,9 +57,9 @@ export function parseGrid(json, geo) {
   return { geo, times: times.slice(0, n), first: geo.past, v, elev: list.map((p) => p.elevation ?? 0) };
 }
 
-/** Midnight in Alaska on the day that contains `t`, in ms. */
-export function alaskaMidnight(t) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+/** Midnight in Alaska, or in another time zone, on the day that contains `t`, in ms. */
+export function alaskaMidnight(t, TZ_ = TZ) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ_, hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' })
     .formatToParts(t).map((x) => [x.type, +x.value]));
   return Math.floor(t / 1000) * 1000 - (p.hour * 3600 + p.minute * 60 + p.second) * 1000;
 }

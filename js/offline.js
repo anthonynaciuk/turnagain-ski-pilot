@@ -1,10 +1,10 @@
 // Offline areas: the terrain, trees, trails and names of one square, plus the app itself, kept on this phone.
 import { BASE_Z, lonToX, latToY, xToLon, yToLat, tileUrl } from './terrain.js';
-import { MAP_BOUNDS, cellsIn } from './regions.js';
+import { MAP_BOUNDS, cellsIn, plainAt } from './regions.js';
 
 const KEY = 'offline-v1', SHELL = 'shell-v1', MAPS = 'maps-v1', Z = 11; // an area is 3 x 3 tiles of zoom 11, so that slope shading has whole tiles
 /** Every file the app needs to start. tests/offline.test.mjs checks this list against the folders. */
-export const APP = ['./', 'css/app.css', 'data/ground/overview.json', 'data/sample-avalanche.json',
+export const APP = ['./', 'css/app.css', 'data/ground/overview.json', 'data/sample-avalanche.json', 'data/parks-bc.json',
   ...['maplibre-contour.mjs', 'maplibre-gl-worker.mjs', 'maplibre-gl.css', 'maplibre-gl.mjs'].map((f) => `vendor/${f}`),
   ...['avalanche', 'dem-fixes', 'diy', 'diy-feeds', 'diy-rules', 'dom', 'intro', 'landcover', 'main', 'offline', 'plan', 'predict', 'regions', 'route', 'route-worker', 'safety', 'saved', 'share', 'sheets', 'store', 'style', 'terrain', 'weather'].map((f) => `js/${f}.js`)];
 
@@ -19,7 +19,7 @@ export function areaAround(at) {
 export function filesFor({ tile: [X, Y], box: [w, s, e, n] }) {
   const out = [], add = (z, x0, y0, x1, y1) => { for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push(tileUrl(z, x, y)); };
   const [[W, S], [E, N]] = MAP_BOUNDS;
-  for (const z of [6, 7]) add(z, ...tileAt([W, N], z), ...tileAt([E, S], z)); // the whole map, zoomed out
+  if (!plainAt((w + e) / 2, (s + n) / 2)) for (const z of [6, 7]) add(z, ...tileAt([W, N], z), ...tileAt([E, S], z)); // the whole map, zoomed out
   for (let z = 8; z <= BASE_Z; z++) {
     const k = 2 ** (z - Z), ring = z > Z ? 1 : 0;
     add(z, Math.floor(X * k) - ring, Math.floor(Y * k) - ring, Math.ceil((X + 3) * k) - 1 + ring, Math.ceil((Y + 3) * k) - 1 + ring);

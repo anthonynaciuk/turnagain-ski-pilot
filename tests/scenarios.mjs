@@ -241,6 +241,46 @@ const scenarios = {
     await longRoute(p, 'long card', [-149.1988, 60.7957], [-148.86, 60.93]); await p.click('#b-share'); await ok(); assert.equal(await p.textContent('#s-body [role=status]'), ''); await save('long');
     return p;
   },
+  async revelstoke() { // map and routes only: nothing about danger or weather, its own tiles, park permits, and back to Alaska
+    const p = await open({ home: true, diy: true }), seen = (q) => p.isVisible(q), feeds = [], body = () => p.textContent('#s-body');
+    await p.click('[data-wx=snow]'); await p.waitForTimeout(3500);
+    p.on('request', (r) => { if (/open-meteo|avalanche\.org|usda|terrarium\/14|weather\.gov/.test(r.url())) feeds.push(r.url()); });
+    p.on('response', (r) => { if (r.url().startsWith(base) && !r.ok()) p.errors.push(`${r.status()} ${r.url()}`); });
+    await p.selectOption('#region', 'revelstoke'); await p.waitForTimeout(1500); await settle(p); await shot(p, 'revelstoke');
+    for (const q of ['#danger', '#wx', '#jump', '#plus', '[data-wx=cloud]', '#b-diy', '#b-cams', '#zone-legend']) assert.equal(await seen(q), false, q);
+    for (const q of ['#b-plain', '#t-slope', '#legend', '#b-saved', '#b-offline']) assert.equal(await seen(q), true, q);
+    assert.equal(await p.inputValue('#region'), 'revelstoke'); assert.equal(await p.getAttribute('#t-slope', 'aria-pressed'), 'true');
+    await p.click('#b-plain'); assert.match(await body(), /No avalanche or weather information here/); await shot(p, 'revelstoke-about'); await p.click('#s-close');
+    await p.evaluate(() => window.__map.jumpTo({ center: [-118.2, 51.0], zoom: 5 })); await p.waitForTimeout(900); await settle(p); await shot(p, 'revelstoke-whole'); // as far out as it goes
+    const w = await p.evaluate(() => { const b = window.__map.getBounds(); return [b.getWest(), b.getEast(), b.getSouth(), b.getNorth()]; }); assert.ok(w[0] > -119.2 && w[1] < -117.4 && w[2] > 50.5 && w[3] < 51.63, w.join());
+    const one = await route(p, 'mackenzie', [-118.125, 50.985], [-118.089, 50.9645]); await settle(p); await shot(p, 'revelstoke-line');
+    assert.equal(await seen('#jump'), false); assert.equal(await seen('#wx'), false);
+    await p.click('#b-check'); assert.doesNotMatch(await body(), /Weather on the line|No forecast zone|national park\b.*winter permit from/i); assert.match(await body(), /No avalanche or weather/); await p.click('#s-close');
+    await p.click('#b-share'); await p.waitForFunction(() => !document.querySelector('#s-body .pair button').disabled, null, { timeout: 45000 }); await shot(p, 'revelstoke-card'); { const [d] = await Promise.all([p.waitForEvent('download'), p.getByText('Save image', { exact: true }).click()]); await d.saveAs(`${out}/card-revelstoke.jpg`); } await p.click('#s-close'); await p.click('#clear');
+    await route(p, 'balu', [-117.5195, 51.3012], [-117.5824, 51.2847]); assert.match(await p.textContent('#r-short'), /park permit and closures/); await settle(p); await shot(p, 'revelstoke-park');
+    await p.click('#b-check'); assert.match(await body(), /Enters Glacier National Park/); assert.match(await body(), /winter permit/); await shot(p, 'revelstoke-check'); await p.click('#s-close');
+    await p.click('#b-time'); const day = await p.textContent('#s-body .stops'); await p.selectOption('#t-day', '5'); assert.match(await body(), /DriveBC/); assert.match(await body(), /Pacific time/); assert.notEqual(await p.textContent('#s-body .mute'), day); console.log((await body()).replace(/\s+/g, ' ').slice(0, 260)); await shot(p, 'revelstoke-time'); await p.click('#s-close');
+    await p.click('#save'); await p.waitForSelector('.saved .box'); assert.match(await body(), /Map and routes only here/); await p.click('#s-close');
+    await p.evaluate(() => window.__map.jumpTo({ center: [-117.55, 51.29], zoom: 15.2 })); await p.waitForTimeout(800); await settle(p); await shot(p, 'revelstoke-close');
+    assert.deepEqual(feeds, [], 'no danger, weather or zoom 14 requests here');
+    await p.selectOption('#region', 'turnagain'); await p.waitForTimeout(1500); await settle(p); await shot(p, 'revelstoke-back');
+    assert.equal(await seen('#danger'), true); assert.equal(await seen('#wx'), true); assert.equal(await seen('#b-plain'), false); assert.match(await p.textContent('#saved-note'), /^Saved lines \(1\)/);
+    await p.click('#b-saved'); await p.click('.saved .pair button'); await p.waitForFunction(() => /ft up/.test(document.querySelector('#r-title').textContent), null, { timeout: 30000 }); // a saved line opens its own region
+    assert.equal(await p.inputValue('#region'), 'revelstoke'); await p.selectOption('#region', 'all'); await p.waitForTimeout(600); assert.equal(await seen('#b-plain'), false); assert.equal(await p.textContent('#r-title'), 'Where to ski?'); assert.ok(one);
+    return p;
+  },
+  async revsaved() { // a Revelstoke area saved, then opened with the network off
+    const p = await open({ home: true }), ctx = p.context(), go = async () => { await p.selectOption('#region', 'revelstoke'); await p.waitForTimeout(1200); await settle(p); };
+    const from = [-118.125, 50.985], to = [-118.089, 50.9645];
+    await go(); const online = (await route(p, 'online', from, to)).txt; await p.click('#clear');
+    await p.click('#b-offline'); await p.waitForSelector('#off-save'); await p.click('#off-save');
+    await p.waitForFunction(() => /Map saved/.test(document.querySelector('#s-body').textContent), null, { timeout: 150000 }); console.log((await p.textContent('.saved.area')).trim()); assert.match(await p.textContent('.saved.area'), /Revelstoke/);
+    await p.evaluate(async () => { for (const n of ['shell-v1']) { const c = await caches.open(n); if (!(await c.match('data/parks-bc.json'))) throw new Error('parks not saved'); } });
+    await ctx.setOffline(true); await p.reload(); await p.waitForSelector('#hour:not([disabled])', { timeout: 40000 });
+    await go(); const off = (await route(p, 'no signal', from, to)).txt; await settle(p); await shot(p, 'revelstoke-nosignal'); assert.equal(off, online);
+    p.errors.length = 0; // tiles outside the saved square cannot load
+    return p;
+  },
   async room() { // with a line drawn the map keeps about two thirds of the screen, and nothing is lost behind More
     const p = await open(), seen = (q) => p.isVisible(q);
     for (const [width, height] of [[360, 640], [411, 731], [390, 844]]) {
@@ -346,7 +386,7 @@ const scenarios = {
     assert.deepEqual(await tags(), ['Front Range: Stormy', 'Hatcher Pass: Cloudy', 'Seward: Stormy', 'Summit Lake: Cloudy', 'Thompson Pass: Clear', 'Turnagain Pass: Stormy']);
     await shot(p, 'sky-weekend');
     const opts = await p.$$eval('#region option:not([hidden])', (o) => o.map((x) => x.textContent));
-    assert.deepEqual(opts, ['All areas', 'Turnagain Pass', 'Hatcher Pass', 'Thompson Pass', 'Summit Lake', 'Seward', 'Front Range']);
+    assert.deepEqual(opts, ['All areas', 'Turnagain Pass', 'Hatcher Pass', 'Thompson Pass', 'Summit Lake', 'Seward', 'Front Range', 'Revelstoke, BC']);
     // the picture itself: bright over Hatcher, dark over Thompson
     const light = await p.evaluate(async () => { const m = window.__map, c = document.createElement('canvas'); await new Promise((ok) => { m.once('render', () => { c.width = m.getCanvas().width; c.height = m.getCanvas().height; c.getContext('2d').drawImage(m.getCanvas(), 0, 0); ok(); }); m.triggerRepaint(); });
       const k = c.width / m.getCanvas().clientWidth; return [[-148.3, 61.7], [-145.5, 60.95]].map((at) => { const q = m.project(at), d = c.getContext('2d').getImageData(q.x * k - 6, q.y * k - 6, 12, 12).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += (d[i] + d[i + 1] + d[i + 2]) / 3; return s / (d.length / 4); }); });

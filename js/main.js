@@ -10,7 +10,7 @@ import * as Sheets from './sheets.js';
 import './safety.js';
 import { $, el } from './dom.js';
 import * as Store from './store.js';
-import { ALL_VIEW, AREA, ASSUMED_BANDS, BANDS_FT, DETAIL, MAP_BOUNDS, REGIONAL, REGIONS, TOWNS, cellsIn, detailed, inArea, middle, regionAt } from './regions.js';
+import { ALL_VIEW, AREA, ASSUMED_BANDS, BANDS_FT, DETAIL, MAP_BOUNDS, REGIONAL, REGIONS, REVELSTOKE, TOWNS, cellsIn, detailed, inArea, middle, plainAt, regionAt } from './regions.js';
 import * as Diy from './diy.js';
 import * as Predict from './predict.js';
 import { openShare } from './share.js';
@@ -36,15 +36,19 @@ contour.workerUrl = T.fixedWorker(contour.workerUrl);
 const wetCanvas = el('canvas', { width: 2, height: 2 }), skyCanvas = el('canvas', { width: 256, height: 256 }), skyCorners = Wx.skyGrid(MAP_BOUNDS, []).corners;
 const dem = new contour.DemSource({ url: T.TILE_URL, encoding: 'terrarium', maxzoom: 14, worker: true, cacheSize: 120, timeoutMs: 30000 });
 dem.setupMaplibre(maplibregl);
-const contourUrl = dem.contourProtocolUrl({
+const LINES = {
   multiplier: 3.28084, // feet; [thin, bold] by zoom
   thresholds: { 9: [500, 1000], 11: [200, 1000], 12: [100, 500], 13: [50, 250], 14: [40, 200], 15: [20, 100] }
-});
+}, contourUrl = dem.contourProtocolUrl(LINES);
 
+// Revelstoke's own elevation tiles, drawn by a second set of the same layers
+const demBC = new contour.DemSource({ url: T.TILE_URL, encoding: 'terrarium', maxzoom: T.BASE_Z, worker: true, cacheSize: 80, timeoutMs: 30000, id: 'dem-bc' });
+demBC.setupMaplibre(maplibregl);
+const bc = { bounds: REVELSTOKE.bounds, demUrl: demBC.sharedDemProtocolUrl, contourUrl: demBC.contourProtocolUrl(LINES) };
 const map = new maplibregl.Map({
   container: 'map', bounds: everywhere, fitBoundsOptions: { padding: around }, maxBounds: MAP_BOUNDS, minZoom: 5.3, maxZoom: 17,
   dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
-  style: buildStyle({ wetCanvas, bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: skyCorners, skyCanvas, skyCorners, areas: areasWith(), empty, diy: Diy.isOn() ? Diy.circles() : empty, diyCanvas: Diy.fillCanvas, diyCorners: Diy.fillCorners })
+  style: buildStyle({ wetCanvas, bounds: MAP_BOUNDS.flat(), demUrl: dem.sharedDemProtocolUrl, contourUrl, wxCanvas, wxCorners: skyCorners, skyCanvas, skyCorners, areas: areasWith(), empty, diy: Diy.isOn() ? Diy.circles() : empty, diyCanvas: Diy.fillCanvas, diyCorners: Diy.fillCorners, bc })
 });
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
@@ -61,7 +65,18 @@ $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sh
 
 let sky = null, grid = null, danger = null, route = null, kind = null; // no weather layer until one is tapped
 const center = () => { const c = map.getCenter(); return [c.lng, c.lat]; };
-const regional = () => map.getZoom() < REGIONAL;
+const regional = () => !plain && map.getZoom() < REGIONAL;
+let plain = null; // the map-only region on screen, if any
+/** Changes between the Alaska map and a map-only region. The controls for danger and weather go away there. */
+function enter(r) {
+  if (plain === r) return;
+  plain = r;
+  if (pins.length) $('clear').onclick();
+  if (r) kind = null;
+  document.body.classList.toggle('plain', !!r);
+  map.setMaxBounds(r ? [r.bounds.slice(0, 2), r.bounds.slice(2)] : MAP_BOUNDS);
+  showWeather();
+}
 const skyHour = () => Math.max(0, sky.times.findLastIndex((t) => t <= picked()));
 /** Weather at the middle of the map: the finer grid inside the test area, the coarse one everywhere else. */
 const atCenter = () => {
@@ -69,7 +84,7 @@ const atCenter = () => {
   if (grid && sky) { const w = Wx.spotAt(sky, skyHour(), grid, +$('hour').value, ...at); return w && { at, ...w }; }
   return grid && inArea(...at) ? { at, ...Wx.weatherAt(grid, +$('hour').value, ...at) } : null;
 };
-const picked = () => grid?.times[+$('hour').value] ?? Date.now();
+const picked = () => (plain ? null : grid?.times[+$('hour').value]) ?? Date.now();
 
 // ---- trails, water, names and trees, loaded cell by cell as you move ----
 const fill = (id, lists) => map.getSource(id).setData({ type: 'FeatureCollection', features: lists.flat() });
@@ -221,7 +236,7 @@ let slopeOn = true;
 function showSlope() {
   const on = slopeOn && kind !== 'snow';
   $('t-slope').setAttribute('aria-pressed', on);
-  if (map.getLayer('slope')) map.setLayoutProperty('slope', 'visibility', on ? 'visible' : 'none');
+  for (const id of ['slope', 'slope-bc']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
 }
 /** Clouds are for choosing an area, so they show only when zoomed out. */
 function showSky() {
@@ -254,7 +269,7 @@ if (Diy.isOn()) Diy.loadDiy(); // first in line: it is small, and the big grids 
 Predict.load();
 const wideWeather = areasShown.then(() => Wx.loadSky(MAP_BOUNDS, [...REGIONS, ...Diy.DIY].map(middle))) /* always all of them, so that the DIY switch costs no new weather */;
 wideWeather.then(async (s) => { await loaded; sky = s; showWeather(); });
-const goRegional = () => map.fitBounds(everywhere, { duration: 0, padding: around });
+const goRegional = () => { enter(null); map.fitBounds(everywhere, { duration: 0, padding: around }); };
 const weather = areasShown.then(() => Wx.loadGrid(AREA));
 async function startWeather() {
   const g = await weather;
@@ -284,6 +299,7 @@ const hourAhead = (h) => Math.max(grid.first, grid.times.findLastIndex((t) => t 
 $('hour').addEventListener('input', moved);
 for (const b of $('jump').children) b.onclick = () => { $('hour').value = hourAhead(+b.dataset.h); moved(); };
 $('b-diy').onclick = () => Sheets.diyAbout();
+$('b-plain').onclick = () => Sheets.plainSheet();
 for (const b of document.querySelectorAll('[data-wx]')) b.onclick = () => {
   if (b.dataset.wx === 'cloud' && !regional()) { kind = 'cloud'; goRegional(); }
   else kind = kind === b.dataset.wx ? null : b.dataset.wx;
@@ -305,14 +321,19 @@ $('wx-now').onclick = async () => {
 
 // ---- moving between areas ----
 const pick = $('region');
-pick.append(el('option', { value: 'all' }, 'All areas'), ...REGIONS.map((r) => el('option', { value: r.id }, r.name)), ...PLACES.filter((r) => r.diy).map((r) => el('option', { value: r.id }, `DIY · ${r.name}`)), el('option', { value: '', disabled: true, hidden: true }, 'Go to area'));
-const goTo = (r) => map.fitBounds(r.view, { duration: 0 });
-pick.onchange = () => { const r = PLACES.find((x) => x.id === pick.value); if (r) { goTo(r); if (r.official) showOwn(r); /* its own card, since the map shows the official danger there */ } else if (pick.value === 'all') goRegional(); };
+pick.append(el('option', { value: 'all' }, 'All areas'), ...[...REGIONS, REVELSTOKE].map((r) => el('option', { value: r.id }, r.name)), ...PLACES.filter((r) => r.diy).map((r) => el('option', { value: r.id }, `DIY · ${r.name}`)), el('option', { value: '', disabled: true, hidden: true }, 'Go to area'));
+const goTo = (r) => { enter(r.plain ? r : null); map.fitBounds(r.view, { duration: 0 }); };
+pick.onchange = () => { const r = [...PLACES, REVELSTOKE].find((x) => x.id === pick.value); if (r) { goTo(r); if (r.official) showOwn(r); /* its own card, since the map shows the official danger there */ } else if (pick.value === 'all') goRegional(); };
 const sayRegional = () => say('Where to ski?', `${{ cloud: 'Whiter is thicker cloud. Dots are snow, blue light to green heavy. Gray strokes are rain.', snow: 'Blue, green, yellow, orange, red, violet: least to most snow. Danger shows as outlines.', wind: 'Teal to purple is stronger gusts.' }[kind] ?? 'Outlines show avalanche danger.'} Tap the map to zoom in there.`);
 function arrive() {
   const far = regional(), at = center(), off = (q) => { const [x, y] = middle(q); return Math.hypot((x - at[0]) * 0.49, y - at[1]); };
   const r = (!far && [regionAt(...at), Diy.diyAt(...at)].filter(Boolean).sort((a, b) => off(a) - off(b))[0]) || null;
   showGround();
+  if (plain) {
+    pick.value = plain.id;
+    if (!pins.length) say('Tap the map to set your start', START_TEXT);
+    return showSky();
+  }
   showZones();
   pick.value = far ? 'all' : r?.id ?? '';
   if (!pins.length) far ? sayRegional() : say('Tap the map to set your start', START_TEXT);
@@ -482,6 +503,14 @@ $('r-text').textContent = START_TEXT;
 async function attach(r) {
   r.zones = [];
   r.diy = [];
+  r.plain = plain;
+  if (plain) {
+    r.grids = {};
+    for (const s of r.samples) { s.zone = s.diy = -1; s.bare = !detailed(s.lon, s.lat); }
+    const { features } = await (await fetch('data/parks-bc.json')).json();
+    r.parks = features.filter((f) => r.samples.some((s) => Av.contains(f.geometry, [s.lon, s.lat]))).map((f) => f.properties.name);
+    return;
+  }
   const jobs = [Av.loadZones().then(async ({ fc, sample, savedAt }) => {
     const seen = new Map();
     for (const s of r.samples) {
@@ -523,7 +552,7 @@ $('b-time').onclick = () => route && Sheets.timelineSheet({ route, time: picked(
 
 /** Middle points: the line goes through them in order. The button adds one with the next tap; tapping a point offers to take it away. */
 function showVia() {
-  $('jump').hidden = !grid || pins.length === 1 || adding; // out of the way while a point is being picked
+  $('jump').hidden = !!plain || !grid || pins.length === 1 || adding; // out of the way while a point is being picked
   $('save').hidden = pins.length !== 1 && !(pins.length === 2 && route);
   $('b-share').hidden = !(pins.length === 2 && route);
   $('save').textContent = pins.length === 1 ? 'Save this place' : 'Save';
@@ -563,13 +592,13 @@ const savedSheet = () => {
 $('b-saved').onclick = $('saved-note').onclick = savedSheet;
 /** A name from the map: the nearest mapped peak or pass within half a mile, or the area. */
 async function nameFor([lon, lat]) {
-  const near = (p) => Math.hypot((p[0] - lon) * 53000, (p[1] - lat) * 111400);
+  const near = (p) => Math.hypot((p[0] - lon) * 111320 * Math.cos((lat * Math.PI) / 180), (p[1] - lat) * 111400);
   try {
     const all = (await Promise.all(cellsIn([lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01]).map(Land.groundOf))).flatMap((g) => g.places.features ?? g.places);
     const [best] = all.filter((f) => f.geometry.type === 'Point' && f.properties.name && ['peak', 'pass'].includes(f.properties.kind)).sort((a, b) => near(a.geometry.coordinates) - near(b.geometry.coordinates));
     if (best && near(best.geometry.coordinates) < 800) return best.properties.name.replace(/\s+/g, ' ');
   } catch (e) { console.warn('Name:', e); }
-  return `Line near ${regionAt(lon, lat)?.name ?? Diy.diyAt(lon, lat)?.name ?? `${lat.toFixed(2)}, ${lon.toFixed(2)}`}`;
+  return `Line near ${regionAt(lon, lat)?.name ?? Diy.diyAt(lon, lat)?.name ?? plainAt(lon, lat)?.name ?? `${lat.toFixed(2)}, ${lon.toFixed(2)}`}`;
 }
 $('save').onclick = async () => {
   const lngLat = (p) => { const { lng, lat } = p.getLngLat(); return [+lng.toFixed(5), +lat.toFixed(5)]; }, mine = route, ends = pins.map(lngLat);
@@ -594,6 +623,7 @@ $('save').onclick = async () => {
 async function showSaved(item) {
   $('sheet').close();
   await loaded;
+  enter(plainAt(...item.top));
   $('clear').onclick();
   const mid = item.vias ?? (item.via ? [item.via] : []); // lines saved before 26 December 2026 hold one point as `via`
   const all = item.ends ? [...item.ends, ...mid] : [item.top], lo = [0, 1].map((k) => Math.min(...all.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...all.map((p) => p[k])));
@@ -615,6 +645,7 @@ loaded.then(showKept);
 for (const k of ['online', 'offline']) addEventListener(k, showKept);
 /** Reads the full forecast of every official zone in the square, so that it is on the phone too. Resolves to the number that failed. */
 async function readForecasts([w, s, e, n]) {
+  if (plainAt((w + e) / 2, (s + n) / 2)) return 0;
   const { fc, sample } = await Av.loadZones(), at = [w, (w + e) / 2, e].flatMap((x) => [s, (s + n) / 2, n].map((y) => [x, y]));
   if (sample) return 1;
   const zones = new Set(at.map((p) => Av.zoneOn(fc, p, regionAt(...p)?.zone)).filter(Boolean)), got = await Promise.allSettled([...zones].map((f) => Av.loadProduct(f.properties.center_id, +f.id)));
@@ -625,13 +656,13 @@ async function offlineSheet(note = '') {
   if (sheetFor !== token) return;
   Sheets.offlineSheet({ areas, note, danger: zones?.at, weather: wx?.at, possible: Offline.possible(), far: regional(), busy: Offline.saving(), on: {
     save: (area, status) => {
-      const [lon, lat] = center(), want = area ?? { ...Offline.areaAround([lon, lat]), name: regionAt(lon, lat)?.name ?? Diy.diyAt(lon, lat)?.name ?? `Around ${lat.toFixed(2)}, ${lon.toFixed(2)}` };
+      const [lon, lat] = center(), want = area ?? { ...Offline.areaAround([lon, lat]), name: regionAt(lon, lat)?.name ?? Diy.diyAt(lon, lat)?.name ?? plain?.name ?? `Around ${lat.toFixed(2)}, ${lon.toFixed(2)}` };
       const tell = (f) => { const t = `Saving… ${Math.floor(f * 100)}%`; status.textContent = `${t} Keep the app open.`; $('b-offline').textContent = f < 1 ? t : 'Offline'; };
       tell(0);
       Offline.save(want, tell).then(async () => { const bad = await readForecasts(want.box).catch(() => 1); return bad ? 'Saved. The avalanche forecast could not be read just now: open the app again with signal before you go.' : ''; }, (e) => { console.warn('Offline:', e); return e.name === 'QuotaExceededError' ? 'This phone has no room left for it. Remove an area or free some space.' : 'It did not finish. What came in is kept: tap Finish when the signal is better.'; })
         .then((t) => { $('b-offline').textContent = 'Offline'; if (sheetFor === token) offlineSheet(t); });
     },
-    show: ({ box: [w, s, e, n] }) => { $('sheet').close(); map.fitBounds([[w, s], [e, n]], { duration: 0, padding: 10 }); if (regional()) map.setZoom(REGIONAL + 0.1); },
+    show: ({ box: [w, s, e, n] }) => { $('sheet').close(); enter(plainAt((w + e) / 2, (s + n) / 2)); map.fitBounds([[w, s], [e, n]], { duration: 0, padding: 10 }); if (regional()) map.setZoom(REGIONAL + 0.1); },
     remove: async (a) => { await Offline.remove(a.id); offlineSheet(); }
   } });
 }
@@ -677,12 +708,13 @@ async function computeRoute({ fit = false } = {}) {
     route = r;
     showVia();
     showFlags();
+    const permit = r.parks?.some((n) => n.startsWith('Glacier'));
     const over = r.samples.filter((p) => p.above).length * r.spacing, out = r.samples.filter((p) => p.bare).length;
     const s = r.stats, mi = (m) => (m / 1609.344).toFixed(1), ft = (m) => Math.round((m * 3.28084) / 10) * 10, min = Math.round((s.hours * 60) / 5) * 5;
     say(`${mi(s.distance)} mi · ${ft(s.gain).toLocaleString()} ft up · ~${Math.floor(min / 60)} h ${min % 60} min`,
       `${out === r.samples.length ? 'No trail or tree data this far out.' : `${mi(s.onWay)} mi on road or trail, ${mi(s.inTrees)} mi in thick trees.${out ? ' Part of the line has no trail or tree data.' : ''}`} Steepest ground ${Math.round(s.maxOffWay)}°${s.maxSlope > s.maxOffWay + 1 ? `, ${Math.round(s.maxSlope)}° on the mapped trail` : ''}.${gaps?.n ? ' No signal: only the saved area was searched.' : ''}`,
-      [over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`, s.over35 >= 60 && `${ft(s.over35).toLocaleString()} ft of it is 35° or steeper: expect a boot pack in avalanche terrain`].filter(Boolean).join('. '),
-      [over >= 60 && `Avalanche slopes above ${mi(over)} mi of line`, s.over35 >= 60 ? `${ft(s.over35).toLocaleString()} ft at 35°+, boot pack` : s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft at 30°+`, (out > 0 || gaps?.n) && 'some map data missing'].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase()));
+      [permit && 'Glacier National Park needs a winter permit, and parts of it close', over >= 60 && `Avalanche slopes stand above ${mi(over)} mi of this line`, s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft of track is on 30° or steeper`, s.over35 >= 60 && `${ft(s.over35).toLocaleString()} ft of it is 35° or steeper: expect a boot pack in avalanche terrain`].filter(Boolean).join('. '),
+      [over >= 60 && `Avalanche slopes above ${mi(over)} mi of line`, s.over35 >= 60 ? `${ft(s.over35).toLocaleString()} ft at 35°+, boot pack` : s.maxSlope >= 30 && `${ft(s.over30).toLocaleString()} ft at 30°+`, permit && 'park permit and closures', (out > 0 || gaps?.n) && 'some map data missing'].filter(Boolean).join(' · ').replace(/^./, (c) => c.toUpperCase()));
     if (fit) showWhole(r.samples.map((p) => [p.lon, p.lat]));
   } catch (e) {
     console.warn(e);
@@ -759,7 +791,7 @@ loaded.then(() => {
     if (pins.length === 2) return;
     placePin(e.lngLat);
   });
-  offerIntro({ map, hasRoute: () => !!route, regional });
+  offerIntro({ map, hasRoute: () => !!route, regional, home: () => enter(null) });
   $('clear').onclick = () => {
     job++;
     pins.splice(0).forEach((p) => p.remove());

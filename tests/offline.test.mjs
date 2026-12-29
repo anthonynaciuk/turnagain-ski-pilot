@@ -24,6 +24,11 @@ test('files: zoom 13 with a ring around it, no zoom 14, ground data that exists'
   assert.ok(f.length < 420, `${f.length} files`);
   for (const u of f.filter((x) => /data\/(ground|trees|dem)/.test(x))) assert.ok(existsSync(new URL(u)), u);
 });
+test('a saved area in the Revelstoke region uses its own tiles and none of the Alaska ones', () => {
+  const f = O.filesFor(O.areaAround([-118.2, 51.0]));
+  assert.ok(f.every((u) => !/terrarium\/(6|7)\//.test(u)) && f.filter((u) => /data\/dem\/13-/.test(u)).length === 196);
+  for (const u of f.filter((x) => /data\//.test(x))) assert.ok(existsSync(new URL(u)), u);
+});
 test('a saved forecast starts at today, and is dropped once it has run out', () => {
   const now = Date.parse('2026-12-26T20:00:00Z'), geo = Wx.areaGrid(AREA), g = Wx.parseGrid(Wx.sampleGrid(geo, now), geo);
   assert.equal(Wx.fromToday(g, now).first, g.first);

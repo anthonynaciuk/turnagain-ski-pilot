@@ -2,7 +2,7 @@
 import { el, openSheet } from './dom.js';
 import { SLOPE_CLASSES } from './terrain.js';
 import { cardStyle, addSymbols } from './style.js';
-import { cellsIn } from './regions.js';
+import { cellsIn, plainAt } from './regions.js';
 import * as Land from './landcover.js';
 
 export const W = 1080, H = 1920, APP = 'Alaska Ski Touring Pilot';
@@ -11,6 +11,7 @@ const SCALE = 2, SIDE = 90, WAIT = 40000; // the map is laid out at 540 x 960 an
 export const TOP = 270, BOTTOM = 1580;
 const ROOM = { top: 235, bottom: 355, left: 60, right: 60 }; // around the line, in the map's own pixels
 const CREDITS = ['Map © OpenStreetMap contributors, Overture Maps. Elevation: AWS Terrain Tiles, USGS.', 'Trees: Meta and World Resources Institute, CC BY 4.0.'];
+const CREDITS_BC = ['Map © OpenStreetMap contributors, Overture Maps. Trees: Meta and WRI, CC BY 4.0.', 'Elevation: Copernicus GLO-30 © DLR e.V., © Airbus Defence and Space GmbH,', 'EU and ESA; Natural Resources Canada, Open Government Licence - Canada.'];
 const FACE = 'Roboto, Inter, system-ui, sans-serif';
 
 const time = (hours) => { const m = Math.round((hours * 60) / 5) * 5; return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
@@ -53,7 +54,7 @@ async function drawMap(maplibregl, base, coords, names, hide) {
   } finally { map?.remove(); box.remove(); }
 }
 
-function compose(out, { canvas, ends }, name, stats) {
+function compose(out, { canvas, ends }, name, stats, credits) {
   const x = out.getContext('2d');
   const shade = (y0, y1, a0, a1) => { const g = x.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, `rgba(9,12,16,${a0})`); g.addColorStop(1, `rgba(9,12,16,${a1})`); x.fillStyle = g; x.fillRect(0, Math.min(y0, y1), W, Math.abs(y1 - y0)); };
   const write = (t, px, y, size, { weight = 400, color = '#fff', align = 'left', halo = size / 7 } = {}) => {
@@ -78,7 +79,7 @@ function compose(out, { canvas, ends }, name, stats) {
   // The web address stays off: it holds the owner's GitHub name.
   write(APP, SIDE, 1508, 36, { weight: 600, halo: 3 });
   write('A drawn line, not a recommendation.', SIDE, 1545, 24, { color: '#d5dce3', halo: 2 });
-  CREDITS.forEach((c, i) => write(c, SIDE, 1588 + i * 28, 20, { color: '#b4bec8', halo: 2 }));
+  credits.forEach((c, i) => write(c, SIDE, 1588 + i * 28, 20, { color: '#b4bec8', halo: 2 }));
 }
 
 /** Opens the sheet. `line` = {coords, stats, name}; `base()` gives the style of the map on screen. */
@@ -93,7 +94,7 @@ export function openShare(maplibregl, base, { coords, stats, name = '' }) {
     const id = ++turn;
     ready(false);
     if (!part) return;
-    compose(canvas, part, title.value, stats);
+    compose(canvas, part, title.value, stats, plainAt(...coords[0]) ? CREDITS_BC : CREDITS);
     const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.93));
     if (id !== turn) return;
     if (!blob) { note.textContent = 'This browser could not make the image.'; return; }

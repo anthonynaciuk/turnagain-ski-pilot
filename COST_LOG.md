@@ -188,7 +188,11 @@ About 3,000 output tokens, $1.80 and 3 minutes, including docs and push (last mi
 
 About 18,000 output tokens, $1.20 and 15 minutes, including docs and push (last minute estimated). Outside services: $0.
 
-**All thirty-four rounds: about 918,000 output tokens, 8 hours 40 minutes, $77.80.**
+## Round 35: Revelstoke region, map and routes only (29 December 2026 UTC)
+
+About 66,000 output tokens, $7.50 and 29 minutes, including docs and push (last minute estimated). Outside services: $0.
+
+**All thirty-five rounds: about 984,000 output tokens, 9 hours 9 minutes, $85.30.**
 
 Notes
 - About $4.60 is the total, but only about $1.90 of it is output. The rest is the model re-reading context, which grows with session length.

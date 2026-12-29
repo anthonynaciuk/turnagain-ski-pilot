@@ -4,12 +4,15 @@
 // z13 pixels they cover, so zooming out never hides a steep slope by averaging it.
 
 import { FIXED } from './dem-fixes.js';
+import { BC } from './regions.js';
 
 export const TILE = 256;
 export const BASE_Z = 13;
 export const TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 /** The AWS set has false cliffs in places, mostly north of Hatcher Pass. Those tiles come from this site instead. */
-export const tileUrl = (z, x, y) => (FIXED.has(`${z}/${x}/${y}`) ? new URL(`../data/dem/${z}-${x}-${y}.webp`, import.meta.url).href
+const inBC = (z, x, y) => { const k = 2 ** (z - 10); return z >= 8 && z <= BASE_Z && x >= Math.floor(BC.x0 * k) && x < (BC.x1 + 1) * k && y >= Math.floor(BC.y0 * k) && y < (BC.y1 + 1) * k; };
+/** The Revelstoke region has a full set of its own. Just outside it the public tiles take over. */
+export const tileUrl = (z, x, y) => (FIXED.has(`${z}/${x}/${y}`) || inBC(z, x, y) ? new URL(`../data/dem/${z}-${x}-${y}.webp`, import.meta.url).href
   : TILE_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y));
 const EARTH = 40075016.686;
 
@@ -148,7 +151,7 @@ const slopeTile = (z, x, y) => slopeCache(`${z}/${x}/${y}`, z, x, y);
 /** Script for the relief and contour worker: the library's own, with corrected tiles swapped in as it fetches. */
 export function fixedWorker(original) {
   const swap = Object.fromEntries([...FIXED].map((k) => [TILE_URL.replace('{z}/{x}/{y}', k), tileUrl(...k.split('/'))]));
-  return URL.createObjectURL(new Blob([`const swap=${JSON.stringify(swap)},get=self.fetch;self.fetch=(u,o)=>get(swap[u]??u,o);importScripts(${JSON.stringify(original)});`], { type: 'text/javascript' }));
+  return URL.createObjectURL(new Blob([`const swap=${JSON.stringify(swap)},BC=${JSON.stringify(BC)},BASE_Z=${BASE_Z},inBC=${inBC},own=(u)=>{const m=/terrarium\\/(\\d+)\\/(\\d+)\\/(\\d+)\\.png$/.exec(u)?.slice(1).map(Number);return m&&inBC(...m)?${JSON.stringify(new URL('../data/dem/', import.meta.url).href)}+m.join('-')+'.webp':u;},get=self.fetch;self.fetch=(u,o)=>get(swap[u]??own(u),o);importScripts(${JSON.stringify(original)});`], { type: 'text/javascript' }));
 }
 
 /** MapLibre protocol handler for slope://z/x/y */

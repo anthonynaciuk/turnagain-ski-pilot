@@ -5,7 +5,7 @@ import * as Wx from './weather.js';
 import * as Plan from './plan.js';
 import * as Diy from './diy.js';
 import * as Predict from './predict.js';
-import { inArea, regionAt } from './regions.js';
+import { inArea, plainAt, regionAt } from './regions.js';
 import { el, openSheet } from './dom.js';
 const when = (t) => new Date(t).toLocaleString('en-US', { timeZone: Wx.TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -82,8 +82,10 @@ export function checkLine(item, { grid, zones = [], diy = [], bare = false }, li
 
 const dayName = (d) => (d.day === 0 ? 'today' : d.day === 1 ? 'tomorrow' : new Date(d.time).toLocaleDateString('en-US', { timeZone: Wx.TZ, weekday: 'long' }));
 /** One line for the panel: the nearest day that fits, over all saved lines. */
-export function headline(results) {
-  const n = results.length, old = results.some((r) => r.old) ? ' (saved data, may be out of date)' : '', good = results.flatMap(({ item, days }) => days.filter((d) => d.state === 'yes' || d.state === 'weather').slice(0, 1).map((d) => ({ item, d }))).sort((a, b) => a.d.day - b.d.day);
+export function headline(all) {
+  const n = all.length, results = all.filter((r) => !r.plain);
+  if (n && !results.length) return `Saved lines (${n})`;
+  const old = results.some((r) => r.old) ? ' (saved data, may be out of date)' : '', good = results.flatMap(({ item, days }) => days.filter((d) => d.state === 'yes' || d.state === 'weather').slice(0, 1).map((d) => ({ item, d }))).sort((a, b) => a.d.day - b.d.day);
   if (!results.some((r) => r.days.length)) return `Saved lines (${n}): could not be checked`;
   if (!good.length) return `Saved lines (${n}): no day ahead is within your limits${old}`;
   const { item, d } = good[0], more = good.length - 1;
@@ -107,8 +109,11 @@ const change = (id, f) => write(KEY, list().flatMap((x) => (x.id === id ? f(x) :
 /** Checks every saved line with what the app has loaded. `load` = {near, far} weather promises. */
 export async function checkAll(load, items = list()) {
   if (!items.length) return [];
+  const plain = (item) => plainAt(...item.top) && { item, days: [], plain: true, problem: 'Map and routes only here: no weather or avalanche check for this line.' };
+  if (items.every(plain)) return items.map(plain);
   const [near, far, z] = await Promise.all([load.near, load.far, Av.loadZones()]), set = limits();
   return Promise.all(items.map(async (item) => {
+    if (plain(item)) return plain(item);
     const grid = item.points.every((p) => inArea(...p)) ? near : far;
     if (grid.sample) return { item, days: [], problem: 'The weather service could not be reached, so this was not checked.' };
     const c = z.sample ? { zones: [], diy: [], bare: true } : covers(item, z.fc);

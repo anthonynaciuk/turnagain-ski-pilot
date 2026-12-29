@@ -33,7 +33,7 @@ const GROUND = {
 export function tint(map, brown, snow) {
   const [ground, light] = GROUND[brown ? 'brown' : 'gray'];
   map.setPaintProperty('bg', 'background-color', ground);
-  map.setPaintProperty('relief', 'hillshade-highlight-color', light);
+  for (const id of ['relief', 'relief-bc']) map.setPaintProperty(id, 'hillshade-highlight-color', light);
   // danger colors need more strength over white cloud and green snow
   const fill = zoom(8, brown ? 0.68 : 0.34, 10, 0);
   map.setPaintProperty('zone-fill', 'fill-opacity', zoneFill(snow ? 0 : brown ? 0.68 : 0.34)); // danger and snowfall share colors: over snow, danger is outlines only
@@ -43,14 +43,19 @@ export function tint(map, brown, snow) {
   map.setPaintProperty('zone-case', 'line-width', brown || snow ? 5.5 : 3);
 }
 
-export function buildStyle({ wetCanvas, bounds, demUrl, contourUrl, wxCanvas, wxCorners, skyCanvas, skyCorners, areas, empty, diy, diyCanvas, diyCorners }) {
-  return {
+export function buildStyle({ wetCanvas, bounds, demUrl, contourUrl, wxCanvas, wxCorners, skyCanvas, skyCorners, areas, empty, diy, diyCanvas, diyCorners, bc }) {
+  const style = {
     version: 8,
     sources: {
       dem: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14, bounds, tiles: [demUrl],
         attribution: 'Elevation: <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> (USGS 3DEP and others)' },
       contours: { type: 'vector', tiles: [contourUrl], minzoom: 9, maxzoom: 15, bounds },
       slope: { type: 'raster', tileSize: 256, minzoom: 11, maxzoom: BASE_Z, tiles: ['slope://{z}/{x}/{y}'], bounds },
+      // Revelstoke: the same layers from its own elevation tiles, which stop at zoom 13
+      'dem-bc': { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, minzoom: 8, maxzoom: BASE_Z, bounds: bc.bounds, tiles: [bc.demUrl],
+        attribution: 'Elevation: Copernicus GLO-30 (© DLR e.V., © Airbus Defence and Space GmbH, provided under COPERNICUS by the EU and ESA), Natural Resources Canada (<a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence</a>)' },
+      'contours-bc': { type: 'vector', tiles: [bc.contourUrl], minzoom: 9, maxzoom: 15, bounds: bc.bounds },
+      'slope-bc': { type: 'raster', tileSize: 256, minzoom: 11, maxzoom: BASE_Z, tiles: ['slope://{z}/{x}/{y}'], bounds: bc.bounds },
       weather: { type: 'canvas', canvas: wxCanvas, coordinates: wxCorners, animate: false },
       sky: { type: 'canvas', canvas: skyCanvas, coordinates: skyCorners, animate: false },
       wet: { type: 'canvas', canvas: wetCanvas, coordinates: skyCorners, animate: false },
@@ -110,6 +115,7 @@ export function buildStyle({ wetCanvas, bounds, demUrl, contourUrl, wxCanvas, wx
       { id: 'creek', type: 'line', source: 'water', minzoom: DETAIL, filter: kind('stream', 'river'), layout: round,
         paint: { 'line-color': '#6fb8e0', 'line-width': zoom(11, ['match', ['get', 'kind'], 'river', 1.2, 0.6], 15, ['match', ['get', 'kind'], 'river', 3, 1.8]) } },
       { id: 'rail', type: 'line', source: 'roads', minzoom: DETAIL, filter: kind('rail'), paint: { 'line-color': '#9aa7b4', 'line-width': 1, 'line-dasharray': [6, 2] } },
+      { id: 'park', type: 'line', source: 'roads', minzoom: DETAIL, filter: kind('park'), paint: { 'line-color': '#7fd18b', 'line-width': 1.6, 'line-dasharray': [6, 3] } },
       { id: 'trail-case', type: 'line', source: 'roads', minzoom: DETAIL, filter: kind('trail'), layout: round, paint: { 'line-color': '#0b1016', 'line-width': zoom(11, 2, 15, 4.5), 'line-opacity': 0.6 } },
       { id: 'trail', type: 'line', source: 'roads', minzoom: DETAIL, filter: kind('trail'), paint: { 'line-color': '#fff', 'line-width': zoom(11, 0.9, 15, 2), 'line-dasharray': [3, 2] } },
       { id: 'road', type: 'line', source: 'roads', filter: kind('road'), layout: round, minzoom: 11.5, paint: { 'line-color': '#c9d1d9', 'line-width': zoom(12, 0.8, 15, 2.4) } },
@@ -126,6 +132,7 @@ export function buildStyle({ wetCanvas, bounds, demUrl, contourUrl, wxCanvas, wx
       lineName('creek-name', 'water', kind('stream', 'river'), 11.5, WATER),
       text('lake-name', 'water', kind('water'), 11, WATER, { 'text-field': ['get', 'name'] }, { minzoom: 12 }),
       lineName('trail-name', 'roads', kind('trail'), 12.5, HALO),
+      lineName('park-name', 'roads', kind('park'), DETAIL, { ...HALO, 'text-color': '#a9e6b2' }),
       lineName('road-name', 'roads', kind('road'), 14, HALO),
       lineName('highway-name', 'roads', kind('highway'), 11, HALO),
       { id: 'symbols', type: 'symbol', source: 'places', filter: kind('parking', 'toilets', 'camp', 'view'), minzoom: 11.5,
@@ -156,6 +163,8 @@ export function buildStyle({ wetCanvas, bounds, demUrl, contourUrl, wxCanvas, wx
       text('peak-name', 'places', kind('peak'), zoom(11, 11, 14, 13), HALO, { 'icon-image': 'peak', 'text-anchor': 'top', 'text-offset': [0, 0.5] }, { minzoom: DETAIL })
     ]
   };
+  style.layers = style.layers.flatMap((l) => (['dem', 'contours', 'slope'].includes(l.source) ? [l, { ...l, id: `${l.id}-bc`, source: `${l.source}-bc` }] : [l]));
+  return style;
 }
 
 /** The share card's map: the style on screen without weather, danger, warnings and, unless asked for, names. */
@@ -166,7 +175,7 @@ export function cardStyle(base, { ground, trees, coords, names }) {
   for (const k of ['roads', 'water', 'places']) sources[k] = { type: 'geojson', data: list(ground.map((g) => g[k].features ?? g[k])) };
   sources.route = { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } } };
   trees.forEach((t, i) => { sources[`forest-${i}`] = { type: 'canvas', animate: false, ...t }; });
-  const paint = { bg: { 'background-color': GROUND.gray[0] }, relief: { 'hillshade-highlight-color': GROUND.gray[1] }, 'route-case': { 'line-width': 13 }, 'route-edge': { 'line-width': 9.5 }, route: { 'line-width': 6.5 } };
+  const paint = { bg: { 'background-color': GROUND.gray[0] }, relief: { 'hillshade-highlight-color': GROUND.gray[1] }, 'relief-bc': { 'hillshade-highlight-color': GROUND.gray[1] }, 'route-case': { 'line-width': 13 }, 'route-edge': { 'line-width': 9.5 }, route: { 'line-width': 6.5 } };
   const layers = base.layers.filter((l) => (!l.source || sources[l.source]) && !l.id.startsWith('forest-') && (l.type !== 'symbol' || (names && named.includes(l.id))))
     .map((l) => ({ ...l, paint: { ...l.paint, ...paint[l.id] }, layout: { ...l.layout, visibility: 'visible' } }));
   layers.splice(layers.findIndex((l) => l.id === 'water'), 0, ...trees.map((_, i) => ({ id: `forest-${i}`, type: 'raster', source: `forest-${i}`, minzoom: DETAIL - 0.5, paint: { 'raster-fade-duration': 0 } })));

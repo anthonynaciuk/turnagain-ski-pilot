@@ -6,6 +6,9 @@ const BLOCK = { x0: 86, x1: 98, y0: 286, y1: 296 };
 const EXTRA = '86,285 87,285 88,285 84,294 84,295 85,293 85,294 85,295 85,296 85,297 86,297 87,297 82,297 82,298 82,299 82,300 83,297 83,298 83,299 83,300 84,298 84,299 84,300';
 export const CELLS = new Set(EXTRA.split(' '));
 for (let x = BLOCK.x0; x <= BLOCK.x1; x++) for (let y = BLOCK.y0; y <= BLOCK.y1; y++) CELLS.add(`${x},${y}`);
+/** The Revelstoke region's cells: the square around its 30-mile circle. It has its own elevation tiles, zoom 8 to 13. */
+export const BC = { x0: 173, x1: 177, y0: 340, y1: 344 };
+for (let x = BC.x0; x <= BC.x1; x++) for (let y = BC.y0; y <= BC.y1; y++) CELLS.add(`${x},${y}`);
 const lon = (x) => (x / 1024) * 360 - 180, lat = (y) => (Math.atan(Math.sinh(Math.PI * (1 - y / 512))) * 180) / Math.PI;
 /** The box with the finer weather grid. */
 export const AREA = [lon(84), lat(298), lon(99), lat(285)];
@@ -41,6 +44,9 @@ export const REGIONS = [
     center: 'CNFAIC', zone: 2818,
     obs: 'https://www.cnfaic.org/observations/#/view/observations' }
 ];
+/** Map and routes only: no danger, weather or DIY here. It is a map of its own, apart from the Alaska one. */
+export const REVELSTOKE = { id: 'revelstoke', name: 'Revelstoke, BC', plain: true, tz: 'America/Vancouver', bounds: [lon(BC.x0), lat(BC.y1 + 1), lon(BC.x1 + 1), lat(BC.y0)], view: [[-118.29, 50.89], [-118.07, 51.03]] };
+export const plainAt = (x, y) => (inside(REVELSTOKE.bounds, x, y) ? REVELSTOKE : null);
 export const BANDS_FT = { 2815: [1000, 2500], 2816: [1000, 2500], 2152: [2500, 3500], 1609: [1500, 3000], 1610: [2000, 4000], 1611: [2000, 4000] };
 // Seward and Chugach State Park: cutoffs not confirmed, so Turnagain's are used and the line check says so.
 export const ASSUMED_BANDS = new Set([2817, 2818]);
